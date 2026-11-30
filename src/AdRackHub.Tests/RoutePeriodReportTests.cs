@@ -115,9 +115,9 @@ public class RoutePeriodReportTests
         Assert.Contains(RoutePeriodReportService.DriverNoteGap, body.NotRecorded);
         Assert.Contains(RoutePeriodReportService.StopChangeGap, body.NotRecorded);
         Assert.True(body.IncludeStopChanges);
-        Assert.False(body.StopChangesAvailable);
+        Assert.True(body.StopChangesAvailable);
         Assert.Empty(body.StopChanges);
-        Assert.Contains("does not record the date a stop", body.StopChangesNote);
+        Assert.Contains("logged when they are saved", body.StopChangesNote);
 
         var receipt = Assert.Single(body.Receipts);
         Assert.Equal(exitCustomer.Id, receipt.CustomerId);
@@ -198,7 +198,7 @@ public class RoutePeriodReportTests
         var all = await service.BuildAsync("2026-11-28", 4, "all", null, "https://hub.ad-rack.net", CancellationToken.None);
         Assert.Equal(2, all.Body!.Receipts.Count);
         Assert.True(all.Body.IncludeStopChanges);
-        Assert.False(all.Body.StopChangesAvailable);
+        Assert.True(all.Body.StopChangesAvailable);
     }
 
     private static CustomerBrochureInventory Inventory(int customerId, DateOnly date, BrochureInventoryKind kind, int quantity) =>

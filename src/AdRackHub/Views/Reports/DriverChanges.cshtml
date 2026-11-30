@@ -1,0 +1,104 @@
+@model DriverChangeReport
+@{
+    ViewData["Title"] = "Driver change report";
+    var product = Model.Product == "Rest Area" ? "RestArea" : Model.Product;
+}
+
+<div class="page-header d-flex flex-wrap justify-content-between align-items-center gap-2">
+    <h1 class="h2 mb-0">Driver change report</h1>
+    @if (string.IsNullOrWhiteSpace(Model.Error))
+    {
+        <a class="btn btn-primary"
+           asp-action="DriverChangesPdf"
+           asp-route-ending="@Model.To"
+           asp-route-weeks="@Model.Weeks"
+           asp-route-product="@product"
+           asp-route-routeId="@Model.RouteId">Download PDF</a>
+    }
+</div>
+
+<p class="text-muted">@Model.Note</p>
+
+<form method="get" class="row g-2 align-items-end mb-4">
+    <div class="col-auto">
+        <label class="form-label" for="weeks">Weeks</label>
+        <input class="form-control" id="weeks" name="weeks" type="number" min="1" max="52" value="@Model.Weeks" />
+    </div>
+    <div class="col-auto">
+        <label class="form-label" for="ending">Ending</label>
+        <input class="form-control" id="ending" name="ending" type="date" value="@Model.To" />
+    </div>
+    <div class="col-auto">
+        <label class="form-label" for="product">Routes</label>
+        <select class="form-select" id="product" name="product">
+            @if (Model.Product == "Exits")
+            {
+                <option value="Exits" selected>Exits</option>
+            }
+            else
+            {
+                <option value="Exits">Exits</option>
+            }
+            @if (Model.Product == "Rest Area")
+            {
+                <option value="RestArea" selected>Rest areas</option>
+            }
+            else
+            {
+                <option value="RestArea">Rest areas</option>
+            }
+            @if (Model.Product == "all")
+            {
+                <option value="all" selected>All routes</option>
+            }
+            else
+            {
+                <option value="all">All routes</option>
+            }
+        </select>
+    </div>
+    <div class="col-auto">
+        <label class="form-label" for="routeId">Route</label>
+        <select class="form-select" id="routeId" name="routeId">
+            <option value="">Every route</option>
+            @foreach (var route in Model.RouteOptions)
+            {
+                if (Model.RouteId == route.Id)
+                {
+                    <option value="@route.Id" selected>@route.Name</option>
+                }
+                else
+                {
+                    <option value="@route.Id">@route.Name</option>
+                }
+            }
+        </select>
+    </div>
+    <div class="col-auto">
+        <button class="btn btn-outline-primary" type="submit">Show</button>
+    </div>
+</form>
+
+@if (!string.IsNullOrWhiteSpace(Model.Error))
+{
+    <div class="alert alert-warning">@Model.Error</div>
+}
+else if (Model.Routes.Count == 0)
+{
+    <p>No changes in this period.</p>
+}
+else
+{
+    @foreach (var section in Model.Routes)
+    {
+        <section class="mb-4">
+            <h2 class="h4">@(section.RouteName)</h2>
+            <ul class="list-unstyled mb-0">
+                @foreach (var line in section.Lines)
+                {
+                    <li class="mb-1"><span class="text-muted">@line.Date</span> @line.Text</li>
+                }
+            </ul>
+        </section>
+    }
+}

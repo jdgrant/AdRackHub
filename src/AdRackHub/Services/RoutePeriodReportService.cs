@@ -23,13 +23,13 @@ public interface IRoutePeriodReportApi
 public class RoutePeriodReportService : IRoutePeriodReportApi
 {
     public const string ContractAuditGap =
-        "Hub does not record an edit history for contracts. Dated contract rows are the current start, end, and next bill dates in this window, plus imported contract history lines whose start or end falls in this window.";
+        "Contract start, end, and name changes are logged when they are saved. Older contract edits were not recorded. Dated contract rows are the current start, end, and next bill dates in this window, plus imported contract history lines whose start or end falls in this window.";
 
     public const string DriverNoteGap =
-        "Hub stores the current drivers note on a contract and does not record when that note was added or changed. Driver notes in this report are the current text, not notes added during the window.";
+        "Driver note changes are logged when they are saved. Older note edits were not recorded. Driver notes in this report are the current text on each contract.";
 
     public const string StopChangeGap =
-        "Hub does not record the date a stop was added to or removed from a customer route.";
+        "Stop additions and removals are logged when they are saved. Older stop changes were not recorded.";
 
     private readonly ApplicationDbContext _context;
     private readonly BrochureReceiptActivityService _receipts;
@@ -121,10 +121,13 @@ public class RoutePeriodReportService : IRoutePeriodReportApi
                 StopChangeGap
             ],
             IncludeStopChanges = includeStopChanges,
-            StopChangesAvailable = false,
+            StopChangesAvailable = includeStopChanges,
             StopChangesNote = includeStopChanges
                 ? StopChangeGap
                 : "Rest Area reports do not include stop changes.",
+            StopChanges = includeStopChanges
+                ? await LoadStopChangesAsync(from, to, productFilter, routeId, hub, cancellationToken)
+                : [],
             Receipts = await LoadReceiptsAsync(from, to, productFilter, routeId, assignmentsByCustomer, hub, cancellationToken),
             OpenBrochureRequests = await LoadOpenRequestsAsync(productFilter, routeId, assignmentsByCustomer, hub, cancellationToken),
             ContractDates = await LoadContractDatesAsync(from, to, productFilter, routeId, assignmentsByCustomer, hub, cancellationToken),
@@ -501,6 +504,59 @@ public class RoutePeriodReportService : IRoutePeriodReportApi
             ? value.ToUniversalTime()
             : DateTime.SpecifyKind(value, DateTimeKind.Utc);
         return utc.ToString("o", CultureInfo.InvariantCulture);
+    }
+
+    private async Task<List<RouteStopChangeDto>> LoadStopChangesAsync(
+        DateOnly from,
+        DateOnly to,
+        RouteProduct? product,
+        int? routeId,
+        string hub,
+        CancellationToken cancellationToken)
+    {
+        var fromUtc = from.AddDays(-1).ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc);
+        var toUtc = to.AddDays(2).ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc);
+        var logs = await _context.ChangeLogs.AsNoTracking()
+            .Where(log => (log.ChangeType == ChangeTypes.Stop || log.ChangeType == ChangeTypes.StopAssignment)
+                && (log.Action == ChangeActions.Insert || log.Action == ChangeActions.Delete)
+                && log.ChangedAt >= fromUtc
+                && log.ChangedAt < toUtc)
+            .OrderBy(log => log.ChangedAt)
+            .ThenBy(log => log.Id)
+            .ToListAsync(cancellationToken);
+        var routeNames = await _context.Routes.AsNoTracking()
+            .ToDictionaryAsync(route => route.Id, route => route.RouteName, cancellationToken);
+
+        var changes = new List<RouteStopChangeDto>();
+        foreach (var log in logs)
+        {
+            var day = BrochureReceiptActivityService.OpenedOn(log.ChangedAt);
+            if (day < from || day > to || log.RouteId is not int loggedRouteId)
+                continue;
+            if (routeId is int only && loggedRouteId != only)
+                continue;
+            if (!routeNames.TryGetValue(loggedRouteId, out var routeName))
+                continue;
+            var routeProduct = RouteProductHelper.FromRouteName(routeName);
+            if (routeProduct == RouteProduct.RestArea)
+                continue;
+            if (product is RouteProduct wanted && routeProduct != wanted)
+                continue;
+
+            changes.Add(new RouteStopChangeDto
+            {
+                CustomerRouteId = log.CustomerRouteId ?? 0,
+                RouteId = loggedRouteId,
+                StopId = log.StopId ?? 0,
+                Change = log.Action == ChangeActions.Delete ? "removed" : "added",
+                ChangedOn = FormatDay(day),
+                HubUrl = log.CustomerRouteId is int assignmentId
+                    ? $"{hub}/CustomerRoutes/Edit/{assignmentId}"
+                    : $"{hub}/Routes/Details/{loggedRouteId}"
+            });
+        }
+
+        return changes;
     }
 
     private sealed record AssignmentRow(

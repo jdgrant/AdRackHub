@@ -3,6 +3,7 @@ using System.Security.Claims;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using AdRackHub.Models;
+using AdRackHub.ViewModels;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.Extensions.Options;
 using ModelContextProtocol;
@@ -14,13 +15,14 @@ namespace AdRackHub.Services;
 public sealed class AgentMcpTools
 {
     public const string Instructions =
-        "Use search_customers before create_customer. New records default to Prospect. Creating a Customer, or changing a Prospect to Customer, assigns a brochure ID and sends it to Wave. Omit unchanged fields; null or \"\" clears a field. No delete. create_activity. list_activities reads open tasks. billing_due, billing_outstanding, billing_forecast, contract_end_dates, invoice_reminder_template, route_period_report, and brochure_receipt_matches are read-only. log_stop_visit saves the driver and photos.";
+        "Use search_customers before create_customer. New records default to Prospect. Creating a Customer, or changing a Prospect to Customer, assigns a brochure ID and sends it to Wave. Omit unchanged fields; null or \"\" clears a field. No delete. create_activity. list_activities reads open tasks. billing_due, billing_outstanding, billing_forecast, contract_end_dates, invoice_reminder_template, route_period_report, driver_change_report, and brochure_receipt_matches are read-only. log_stop_visit saves a visit.";
 
     private readonly IAgentCustomerApi _api;
     private readonly IAgentActivityApi _activities;
     private readonly IAgentVisitApi _visits;
     private readonly IAgentBillingApi _billing;
     private readonly IRoutePeriodReportApi _routeReports;
+    private readonly IDriverChangeReportApi _driverChanges;
     private readonly IInvoiceReminderReader _reminders;
     private readonly IHttpContextAccessor _http;
     private readonly IOptions<WaveOptions> _wave;
@@ -32,6 +34,7 @@ public sealed class AgentMcpTools
         IAgentVisitApi visits,
         IAgentBillingApi billing,
         IRoutePeriodReportApi routeReports,
+        IDriverChangeReportApi driverChanges,
         IInvoiceReminderReader reminders,
         IHttpContextAccessor http,
         IOptions<WaveOptions> wave,
@@ -42,6 +45,7 @@ public sealed class AgentMcpTools
         _visits = visits;
         _billing = billing;
         _routeReports = routeReports;
+        _driverChanges = driverChanges;
         _reminders = reminders;
         _http = http;
         _wave = wave;
@@ -332,7 +336,7 @@ public sealed class AgentMcpTools
 
     [Authorize(Policy = McpPolicies.Read)]
     [McpServerTool(Name = "route_period_report", Title = "Route period report", ReadOnly = true, OpenWorld = false, Destructive = false, Idempotent = true, UseStructuredContent = true)]
-    [Description("Read Hub data for a route report. weeks defaults to 4. ending is yyyy-MM-dd and defaults to today. product is Exits, RestArea, or all. routeId limits the report to one route. Returns inventory receipts, open Brochures Needed requests, dated contract fields, imported contract history, and current contract driver notes. Does not change records. Stop additions and removals are not recorded.")]
+    [Description("Read Hub data for a route report. weeks defaults to 4. ending is yyyy-MM-dd and defaults to today. product is Exits, RestArea, or all. routeId limits the report to one route. Returns inventory receipts, open Brochures Needed requests, dated contract fields, imported contract history, current contract driver notes, and logged stop changes. Does not change records. Use driver_change_report for the driver handout.")]
     public Task<RoutePeriodReportDto> RoutePeriodReport(
         [Description("Last day of the window, yyyy-MM-dd. Omit for today.")] string? ending = null,
         [Description("Number of weeks ending on that day, from 1 to 52. Omit for 4.")] int? weeks = null,
@@ -342,6 +346,20 @@ public sealed class AgentMcpTools
     {
         RequireScope(McpPolicies.ReadScope);
         return Complete(_routeReports.BuildAsync(ending, weeks, product, routeId, HubBase(), cancellationToken), "route_period_report");
+    }
+
+    [Authorize(Policy = McpPolicies.Read)]
+    [McpServerTool(Name = "driver_change_report", Title = "Driver change report", ReadOnly = true, OpenWorld = false, Destructive = false, Idempotent = true, UseStructuredContent = true)]
+    [Description("Read the change list to give drivers. weeks defaults to 4. ending is yyyy-MM-dd and defaults to today. product defaults to Exits. RestArea omits stop additions and removals. routeId limits the list to one route. Returns one section per route with dated lines. Does not change records. Older edits were not recorded.")]
+    public Task<DriverChangeReport> DriverChangeReport(
+        [Description("Last day of the window, yyyy-MM-dd. Omit for today.")] string? ending = null,
+        [Description("Number of weeks ending on that day, from 1 to 52. Omit for 4.")] int? weeks = null,
+        [Description("Exits, RestArea, or all. Omit for Exits.")] string? product = null,
+        [Description("Limit to one route id.")] int? routeId = null,
+        CancellationToken cancellationToken = default)
+    {
+        RequireScope(McpPolicies.ReadScope);
+        return Complete(_driverChanges.BuildForAgentAsync(ending, weeks, product, routeId, cancellationToken), "driver_change_report");
     }
 
     [Authorize(Policy = McpPolicies.Read)]

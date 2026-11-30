@@ -19,6 +19,7 @@ public class AgentApiController : ControllerBase
     private readonly IAgentVisitApi _visits;
     private readonly IAgentBillingApi _billing;
     private readonly IRoutePeriodReportApi _routeReports;
+    private readonly IDriverChangeReportApi _driverChanges;
     private readonly InvoiceReminderTemplateService _reminders;
     private readonly AgentApiOptions _options;
     private static readonly JsonSerializerOptions VisitJson = new()
@@ -34,6 +35,7 @@ public class AgentApiController : ControllerBase
         IAgentVisitApi visits,
         IAgentBillingApi billing,
         IRoutePeriodReportApi routeReports,
+        IDriverChangeReportApi driverChanges,
         InvoiceReminderTemplateService reminders,
         IOptions<AgentApiOptions> options,
         ILogger<AgentApiController> logger)
@@ -43,6 +45,7 @@ public class AgentApiController : ControllerBase
         _visits = visits;
         _billing = billing;
         _routeReports = routeReports;
+        _driverChanges = driverChanges;
         _reminders = reminders;
         _options = options.Value;
         _logger = logger;
@@ -224,6 +227,17 @@ public class AgentApiController : ControllerBase
             routeId,
             AgentApiGuide.BaseUrl(Request),
             cancellationToken));
+    }
+
+    [HttpGet("reports/driver-changes")]
+    public Task<IActionResult> DriverChanges(
+        [FromQuery] string? ending,
+        [FromQuery] int? weeks,
+        [FromQuery] string? product,
+        [FromQuery] int? routeId,
+        CancellationToken cancellationToken)
+    {
+        return Execute(() => _driverChanges.BuildForAgentAsync(ending, weeks, product, routeId, cancellationToken));
     }
 
     [HttpGet("reports/brochure-receipt-matches")]

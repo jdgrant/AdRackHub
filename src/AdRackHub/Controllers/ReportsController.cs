@@ -20,6 +20,7 @@ public class ReportsController : Controller
     private readonly BrochureInventoryReportService _inventoryReport;
     private readonly ContractHistoryKpiService _historyKpi;
     private readonly ProfitLossRevenueReportService _profitLoss;
+    private readonly DriverChangeReportService _driverChanges;
 
     public ReportsController(
         ApplicationDbContext context,
@@ -30,7 +31,8 @@ public class ReportsController : Controller
         BrochureWarehouseSheetService warehouseSheet,
         BrochureInventoryReportService inventoryReport,
         ContractHistoryKpiService historyKpi,
-        ProfitLossRevenueReportService profitLoss)
+        ProfitLossRevenueReportService profitLoss,
+        DriverChangeReportService driverChanges)
     {
         _context = context;
         _routeCustomerReportPdf = routeCustomerReportPdf;
@@ -41,6 +43,7 @@ public class ReportsController : Controller
         _inventoryReport = inventoryReport;
         _historyKpi = historyKpi;
         _profitLoss = profitLoss;
+        _driverChanges = driverChanges;
     }
 
     public async Task<IActionResult> Index(CancellationToken cancellationToken)
@@ -100,6 +103,19 @@ public class ReportsController : Controller
     {
         var pdf = await _routeCustomerReportPdf.BuildHotelAsync(cancellationToken);
         return File(pdf, "application/pdf", $"Hotel-customers-by-route-{DateTime.Today:yyyyMMdd}.pdf");
+    }
+
+    public async Task<IActionResult> DriverChanges(string? ending, int? weeks, string? product, int? routeId, CancellationToken cancellationToken)
+    {
+        var report = await _driverChanges.BuildAsync(ending, weeks, product, routeId, cancellationToken);
+        return View(report);
+    }
+
+    public async Task<IActionResult> DriverChangesPdf(string? ending, int? weeks, string? product, int? routeId, CancellationToken cancellationToken)
+    {
+        var pdf = await _driverChanges.BuildPdfAsync(ending, weeks, product, routeId, cancellationToken);
+        var day = string.IsNullOrWhiteSpace(ending) ? DateTime.Today.ToString("yyyy-MM-dd") : ending.Trim();
+        return File(pdf, "application/pdf", $"Driver-changes-{day}.pdf");
     }
 
     public async Task<IActionResult> RestAreaCustomersPdf(CancellationToken cancellationToken)

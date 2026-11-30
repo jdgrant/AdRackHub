@@ -40,7 +40,7 @@ public static class AgentApiGuide
             7. Select Create as a plugin, then install it.
             8. When ChatGPT asks to connect, sign in to AdRackHub as an admin and choose Allow.
 
-            The plugin tools are `search_customers`, `get_customer`, `create_customer`, `update_customer`, `add_contact`, `update_contact`, `create_activity`, `list_activities`, `billing_due`, `billing_outstanding`, `billing_forecast`, `contract_end_dates`, `invoice_reminder_template`, `route_period_report`, `brochure_receipt_matches`, `search_stops`, `list_visits`, and `log_stop_visit`. New records default to Prospect. Creating a Customer, or changing a Prospect to Customer, assigns a brochure id and sends the customer to Wave. There is no delete tool.
+            The plugin tools are `search_customers`, `get_customer`, `create_customer`, `update_customer`, `add_contact`, `update_contact`, `create_activity`, `list_activities`, `billing_due`, `billing_outstanding`, `billing_forecast`, `contract_end_dates`, `invoice_reminder_template`, `route_period_report`, `driver_change_report`, `brochure_receipt_matches`, `search_stops`, `list_visits`, and `log_stop_visit`. New records default to Prospect. Creating a Customer, or changing a Prospect to Customer, assigns a brochure id and sends the customer to Wave. There is no delete tool.
 
             `create_activity` adds a Note, Call, Email, Meeting, Action, Task, or Brochures Needed item. `list_activities` reads open Hub tasks and email follow-ups. `billing_due`, `billing_outstanding`, `billing_forecast`, and `contract_end_dates` read bills due, unpaid invoices, the billing forecast, and contract end dates. They do not send invoices or mark them received. `invoice_reminder_template` reads and renders the Admin invoice reminder. It does not save or send it. `log_stop_visit` records the driver and the before and after photos. Pass each email image attachment as base64.
 
@@ -334,7 +334,13 @@ public static class AgentApiGuide
 
             Rows include route assignments and `hubUrl` links when Hub has a page for that record.
 
-            `stopChanges` is present for Exits and for `all`. It is empty, because Hub does not record dated stop additions or removals. A Rest Area report sets `includeStopChanges` to false. `notRecorded` lists the dates Hub does not keep. This call does not change any record.
+            `stopChanges` lists stop additions and removals logged for Exits and for `all`. Older stop changes were not recorded. A Rest Area report sets `includeStopChanges` to false. `notRecorded` explains what this report still does not backfill. This call does not change any record.
+
+            ## Driver change report
+
+            `GET /api/agent/reports/driver-changes`
+
+            Read-only list to give the drivers. `weeks` defaults to 4. `ending` is `yyyy-MM-dd` and defaults to today. `product` defaults to `Exits`. `RestArea` leaves out stop additions and removals. `routeId` limits the list to one route. `routes` is one section per route, and each line has a date and plain-language text. Older edits were not recorded. This call does not change any record. The same list is the `driver_change_report` MCP tool.
 
             ## Brochure receipt match preview
 
@@ -554,6 +560,7 @@ public static class AgentApiGuide
         var billingForecastRef = "#/components/schemas/BillingForecast";
         var contractEndDatesRef = "#/components/schemas/ContractEndDates";
         var routePeriodRef = "#/components/schemas/RoutePeriodReport";
+        var driverChangeRef = "#/components/schemas/DriverChangeReport";
         var receiptMatchRef = "#/components/schemas/BrochureReceiptMatchPreview";
         var reminderRef = "#/components/schemas/InvoiceReminderTemplate";
         var reminderRenderRef = "#/components/schemas/InvoiceReminderRender";
@@ -783,6 +790,22 @@ public static class AgentApiGuide
                     }, new JsonObject
                     {
                         ["200"] = Response("Route report data for the window.", routePeriodRef),
+                        ["400"] = ErrorResponse(),
+                        ["401"] = Unauthorized(),
+                        ["404"] = NotFound()
+                    })
+                },
+                ["/api/agent/reports/driver-changes"] = new JsonObject
+                {
+                    ["get"] = Operation("driverChangeReport", "Read the dated change list to give drivers. Does not change records. Older edits were not recorded.", new JsonArray
+                    {
+                        QueryParam("ending", "Last day of the window, yyyy-MM-dd. Omit for today."),
+                        QueryParam("weeks", "Number of weeks, from 1 to 52. Default 4.", "integer"),
+                        QueryParam("product", "Exits, RestArea, or all. Omit for Exits."),
+                        QueryParam("routeId", "Limit to one route.", "integer")
+                    }, new JsonObject
+                    {
+                        ["200"] = Response("Driver change list for the window.", driverChangeRef),
                         ["400"] = ErrorResponse(),
                         ["401"] = Unauthorized(),
                         ["404"] = NotFound()
@@ -1188,10 +1211,26 @@ public static class AgentApiGuide
                             ["description"] = StringProp("What the field becomes.")
                         }
                     },
+                    ["DriverChangeReport"] = new JsonObject
+                    {
+                        ["type"] = "object",
+                        ["description"] = "Read-only driver handout. routes is one section per route. Older edits were not recorded.",
+                        ["properties"] = new JsonObject
+                        {
+                            ["from"] = StringProp("First day of the window, yyyy-MM-dd."),
+                            ["to"] = StringProp("Last day of the window, yyyy-MM-dd."),
+                            ["weeks"] = IntProp(),
+                            ["product"] = StringProp("Exits, Rest Area, or all."),
+                            ["routeId"] = IntProp(),
+                            ["note"] = StringProp("Changes before logging started are not included."),
+                            ["includesStopChanges"] = new JsonObject { ["type"] = "boolean", ["description"] = "False for a Rest Area report." },
+                            ["routes"] = new JsonObject { ["type"] = "array", ["items"] = new JsonObject { ["type"] = "object" } }
+                        }
+                    },
                     ["RoutePeriodReport"] = new JsonObject
                     {
                         ["type"] = "object",
-                        ["description"] = "Read-only route report. stopChanges is empty because Hub does not record dated stop additions or removals.",
+                        ["description"] = "Read-only route report. stopChanges lists logged stop additions and removals. Older stop changes were not recorded.",
                         ["properties"] = new JsonObject
                         {
                             ["from"] = StringProp("First day of the window, yyyy-MM-dd."),
@@ -1202,8 +1241,8 @@ public static class AgentApiGuide
                             ["readOnly"] = new JsonObject { ["type"] = "boolean" },
                             ["notRecorded"] = new JsonObject { ["type"] = "array", ["items"] = new JsonObject { ["type"] = "string" } },
                             ["includeStopChanges"] = new JsonObject { ["type"] = "boolean", ["description"] = "False for a Rest Area report." },
-                            ["stopChangesAvailable"] = new JsonObject { ["type"] = "boolean", ["description"] = "False. Hub does not store these dates." },
-                            ["stopChangesNote"] = StringProp("Why stop changes are empty or omitted."),
+                            ["stopChangesAvailable"] = new JsonObject { ["type"] = "boolean", ["description"] = "True when this report includes logged stop changes." },
+                            ["stopChangesNote"] = StringProp("Why stop changes are included or omitted."),
                             ["stopChanges"] = new JsonObject { ["type"] = "array", ["items"] = new JsonObject { ["type"] = "object" } },
                             ["receipts"] = new JsonObject { ["type"] = "array", ["items"] = new JsonObject { ["type"] = "object" } },
                             ["openBrochureRequests"] = new JsonObject { ["type"] = "array", ["items"] = new JsonObject { ["type"] = "object" } },

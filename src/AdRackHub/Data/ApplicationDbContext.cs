@@ -1,4 +1,5 @@
 using AdRackHub.Models;
+using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Identity.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore;
 
@@ -6,9 +7,13 @@ namespace AdRackHub.Data;
 
 public class ApplicationDbContext : IdentityDbContext<ApplicationUser>
 {
-    public ApplicationDbContext(DbContextOptions<ApplicationDbContext> options)
+    private readonly IHttpContextAccessor? _http;
+    private bool _writingChangeLog;
+
+    public ApplicationDbContext(DbContextOptions<ApplicationDbContext> options, IHttpContextAccessor? httpContext = null)
         : base(options)
     {
+        _http = httpContext;
     }
 
     public DbSet<Customer> Customers => Set<Customer>();
@@ -34,6 +39,7 @@ public class ApplicationDbContext : IdentityDbContext<ApplicationUser>
     public DbSet<ProfitLossHistoryLine> ProfitLossHistoryLines => Set<ProfitLossHistoryLine>();
     public DbSet<InvoiceReminderTemplate> InvoiceReminderTemplates => Set<InvoiceReminderTemplate>();
     public DbSet<InvoiceReminderTemplateRevision> InvoiceReminderTemplateRevisions => Set<InvoiceReminderTemplateRevision>();
+    public DbSet<ChangeLog> ChangeLogs => Set<ChangeLog>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -319,5 +325,74 @@ public class ApplicationDbContext : IdentityDbContext<ApplicationUser>
             e.Property(revision => revision.ChangedBy).HasMaxLength(200);
             e.HasIndex(revision => revision.ChangedAt);
         });
+
+        modelBuilder.Entity<ChangeLog>(e =>
+        {
+            e.Property(log => log.ChangeType).HasMaxLength(40);
+            e.Property(log => log.Action).HasMaxLength(20);
+            e.Property(log => log.EntityName).HasMaxLength(80);
+            e.Property(log => log.RecordId).HasMaxLength(40);
+            e.Property(log => log.Summary).HasMaxLength(500);
+            e.Property(log => log.Detail).HasMaxLength(2000);
+            e.Property(log => log.ChangedBy).HasMaxLength(100);
+            e.HasIndex(log => log.ChangedAt);
+            e.HasIndex(log => new { log.ChangeType, log.ChangedAt });
+            e.HasIndex(log => log.RouteId);
+        });
+    }
+
+    public override int SaveChanges()
+        => SaveChangesAsync(CancellationToken.None).GetAwaiter().GetResult();
+
+    public override async Task<int> SaveChangesAsync(CancellationToken cancellationToken = default)
+    {
+        if (_writingChangeLog)
+            return await base.SaveChangesAsync(cancellationToken);
+
+        var pending = ChangeLogRecorder.Collect(this);
+        if (pending.Count == 0)
+            return await base.SaveChangesAsync(cancellationToken);
+
+        if (!Database.IsRelational() || Database.CurrentTransaction != null)
+            return await SaveTrackedChangesAsync(pending, cancellationToken);
+
+        var strategy = Database.CreateExecutionStrategy();
+        return await strategy.ExecuteAsync(async () =>
+        {
+            await using var transaction = await Database.BeginTransactionAsync(cancellationToken);
+            var count = await SaveTrackedChangesAsync(pending, cancellationToken);
+            await transaction.CommitAsync(cancellationToken);
+            return count;
+        });
+    }
+
+    private async Task<int> SaveTrackedChangesAsync(List<ChangeLogRecorder.PendingChange> pending, CancellationToken cancellationToken)
+    {
+        var count = await base.SaveChangesAsync(cancellationToken);
+        var rows = ChangeLogRecorder.ToRows(pending, ChangedBy(), DateTime.UtcNow);
+        if (rows.Count == 0)
+            return count;
+
+        _writingChangeLog = true;
+        try
+        {
+            ChangeLogs.AddRange(rows);
+            await base.SaveChangesAsync(cancellationToken);
+        }
+        finally
+        {
+            _writingChangeLog = false;
+        }
+
+        return count;
+    }
+
+    private string? ChangedBy()
+    {
+        var user = _http?.HttpContext?.User;
+        if (user?.Identity?.IsAuthenticated != true)
+            return null;
+        var name = user.Identity?.Name;
+        return string.IsNullOrWhiteSpace(name) ? null : name.Trim();
     }
 }
