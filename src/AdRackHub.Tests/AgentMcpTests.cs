@@ -178,10 +178,10 @@ public class AgentMcpTests
         Assert.Equal(
             new[]
             {
-                "add_contact", "billing_due", "billing_forecast", "billing_outstanding", "contract_end_dates",
-                "create_activity", "create_customer",
+                "add_contact", "billing_due", "billing_forecast", "billing_outstanding", "brochure_receipt_matches",
+                "contract_end_dates", "create_activity", "create_customer",
                 "get_customer", "invoice_reminder_template", "list_activities", "list_visits", "log_stop_visit",
-                "search_customers", "search_stops", "update_contact", "update_customer"
+                "route_period_report", "search_customers", "search_stops", "update_contact", "update_customer"
             },
             tools.Select(tool => tool.Name).OrderBy(name => name).ToArray());
         Assert.True(tools.Single(tool => tool.Name == "search_customers").ProtocolTool.Annotations?.ReadOnlyHint);
@@ -191,6 +191,8 @@ public class AgentMcpTests
         Assert.True(tools.Single(tool => tool.Name == "billing_forecast").ProtocolTool.Annotations?.ReadOnlyHint);
         Assert.True(tools.Single(tool => tool.Name == "contract_end_dates").ProtocolTool.Annotations?.ReadOnlyHint);
         Assert.True(tools.Single(tool => tool.Name == "invoice_reminder_template").ProtocolTool.Annotations?.ReadOnlyHint);
+        Assert.True(tools.Single(tool => tool.Name == "route_period_report").ProtocolTool.Annotations?.ReadOnlyHint);
+        Assert.True(tools.Single(tool => tool.Name == "brochure_receipt_matches").ProtocolTool.Annotations?.ReadOnlyHint);
         Assert.False(tools.Single(tool => tool.Name == "log_stop_visit").ProtocolTool.Annotations?.ReadOnlyHint);
         Assert.True(tools.Single(tool => tool.Name == "get_customer").ProtocolTool.Annotations?.ReadOnlyHint);
         Assert.False(tools.Single(tool => tool.Name == "create_customer").ProtocolTool.Annotations?.ReadOnlyHint);
@@ -293,6 +295,7 @@ public class AgentMcpTests
             new FakeActivityApi(),
             new FakeVisitApi(),
             new FakeBillingApi(),
+            new FakeRouteReport(),
             new FakeReminderReader(),
             new HttpContextAccessor { HttpContext = context },
             Options.Create(new WaveOptions()),
@@ -339,6 +342,15 @@ public class AgentMcpTests
                 CanUpdate = canUpdate,
                 HubUrl = hubBase
             }));
+    }
+
+    private sealed class FakeRouteReport : IRoutePeriodReportApi
+    {
+        public Task<AgentCallResult<RoutePeriodReportDto>> BuildAsync(string? ending, int? weeks, string? product, int? routeId, string hubBase, CancellationToken cancellationToken) =>
+            Task.FromResult(AgentCallResult<RoutePeriodReportDto>.Ok(new RoutePeriodReportDto()));
+
+        public Task<AgentCallResult<BrochureReceiptMatchPreviewDto>> PreviewMatchesAsync(string hubBase, CancellationToken cancellationToken) =>
+            Task.FromResult(AgentCallResult<BrochureReceiptMatchPreviewDto>.Ok(new BrochureReceiptMatchPreviewDto()));
     }
 
     private sealed class FakeBillingApi : IAgentBillingApi
@@ -402,6 +414,7 @@ public class AgentMcpTests
             builder.Services.AddSingleton<IAgentActivityApi>(new FakeActivityApi());
             builder.Services.AddSingleton<IAgentVisitApi>(new FakeVisitApi());
             builder.Services.AddSingleton<IAgentBillingApi>(new FakeBillingApi());
+            builder.Services.AddSingleton<IRoutePeriodReportApi>(new FakeRouteReport());
             builder.Services.AddSingleton<IInvoiceReminderReader>(new FakeReminderReader());
             builder.Services.AddSingleton<IMcpUserDirectory>(new DirectoryUser());
             builder.Services.Configure<WaveOptions>(_ => { });

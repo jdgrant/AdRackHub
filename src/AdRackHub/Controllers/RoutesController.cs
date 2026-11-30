@@ -21,6 +21,7 @@ public class RoutesController : Controller
     private readonly RouteSheetSyncService _routeSheetSyncService;
     private readonly StopVisitService _visitService;
     private readonly BrochureInventoryReportService _inventoryReport;
+    private readonly BrochureReceiptActivityService _receiptActivities;
     private readonly UserManager<ApplicationUser> _userManager;
 
     public RoutesController(
@@ -29,6 +30,7 @@ public class RoutesController : Controller
         RouteSheetSyncService routeSheetSyncService,
         StopVisitService visitService,
         BrochureInventoryReportService inventoryReport,
+        BrochureReceiptActivityService receiptActivities,
         UserManager<ApplicationUser> userManager)
     {
         _context = context;
@@ -36,6 +38,7 @@ public class RoutesController : Controller
         _routeSheetSyncService = routeSheetSyncService;
         _visitService = visitService;
         _inventoryReport = inventoryReport;
+        _receiptActivities = receiptActivities;
         _userManager = userManager;
     }
 
@@ -160,6 +163,7 @@ public class RoutesController : Controller
             .ToDictionaryAsync(c => c.Id);
 
         var logged = 0;
+        var saved = new List<CustomerBrochureInventory>();
         foreach (var (row, quantity) in toLog)
         {
             if (!customers.TryGetValue(row.CustomerId, out var customer))
@@ -173,7 +177,7 @@ public class RoutesController : Controller
             if (warehouse != null || rack != null || bin != null || shelf != null)
                 WarehouseLocation.Upsert(customer, warehouse, rack, bin, shelf);
 
-            _context.CustomerBrochureInventories.Add(new CustomerBrochureInventory
+            var inventory = new CustomerBrochureInventory
             {
                 CustomerId = customer.Id,
                 Quantity = quantity,
@@ -187,16 +191,19 @@ public class RoutesController : Controller
                 Shelf = shelf,
                 CreatedAt = DateTime.UtcNow,
                 CreatedBy = countedBy
-            });
+            };
+            _context.CustomerBrochureInventories.Add(inventory);
+            saved.Add(inventory);
             logged++;
         }
 
-        await _context.SaveChangesAsync();
+        var closed = await _receiptActivities.SaveAndCloseAsync(saved, countedBy);
         var noun = model.Kind == BrochureInventoryKind.Received ? "received record" : "inventory count";
         var nouns = model.Kind == BrochureInventoryKind.Received ? "received records" : "inventory counts";
-        TempData["Message"] = logged == 1
+        var savedMessage = logged == 1
             ? $"Saved 1 {noun}."
             : $"Saved {logged} {nouns}.";
+        TempData["Message"] = BrochureReceiptActivityService.AppendClosedMessage(savedMessage, closed);
         return RedirectToAction(nameof(Inventory), new { warehouse = model.ActiveWarehouse });
     }
 

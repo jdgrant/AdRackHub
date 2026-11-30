@@ -27,6 +27,7 @@ public class CustomersController : Controller
     private readonly InvoicePdfStorageService _invoicePdfs;
     private readonly UserManager<ApplicationUser> _userManager;
     private readonly MailgunInvoiceEmailService _mailgun;
+    private readonly BrochureReceiptActivityService _receiptActivities;
 
     public CustomersController(
         ApplicationDbContext context,
@@ -42,7 +43,8 @@ public class CustomersController : Controller
         WaveSessionService waveSession,
         InvoicePdfStorageService invoicePdfs,
         UserManager<ApplicationUser> userManager,
-        MailgunInvoiceEmailService mailgun)
+        MailgunInvoiceEmailService mailgun,
+        BrochureReceiptActivityService receiptActivities)
     {
         _context = context;
         _matrixService = matrixService;
@@ -58,6 +60,7 @@ public class CustomersController : Controller
         _invoicePdfs = invoicePdfs;
         _userManager = userManager;
         _mailgun = mailgun;
+        _receiptActivities = receiptActivities;
     }
 
     public async Task<IActionResult> Index(string? search, CustomerStatus? status, bool atRisk = false)
@@ -566,14 +569,15 @@ public class CustomersController : Controller
         locationWarehouse = WarehouseLocation.DefaultKy(locationWarehouse, locationRack, locationBin);
         WarehouseLocation.Upsert(customer, locationWarehouse, locationRack, locationBin, locationShelf);
 
-        _context.CustomerBrochureInventories.Add(new CustomerBrochureInventory
+        var recordedDate = inventoryDate ?? DateOnly.FromDateTime(DateTime.Today);
+        var inventory = new CustomerBrochureInventory
         {
             CustomerId = customerId,
             Quantity = total.Value,
             Cases = cases,
             CaseCount = caseCount,
             Kind = kind,
-            InventoryDate = inventoryDate ?? DateOnly.FromDateTime(DateTime.Today),
+            InventoryDate = recordedDate,
             Warehouse = locationWarehouse,
             Rack = locationRack,
             Bin = locationBin,
@@ -581,15 +585,16 @@ public class CustomersController : Controller
             Notes = WarehouseLocation.NullIfEmpty(notes),
             CreatedAt = DateTime.UtcNow,
             CreatedBy = await GetCurrentUserLabelAsync()
-        });
+        };
+        _context.CustomerBrochureInventories.Add(inventory);
 
-        await _context.SaveChangesAsync();
+        var closed = await _receiptActivities.SaveAndCloseAsync(new[] { inventory }, inventory.CreatedBy);
         var message = kind == BrochureInventoryKind.Received
             ? "Received shipment recorded."
             : "Inventory count recorded.";
         if (kind == BrochureInventoryKind.Received && sendReceipt)
-            message = await AppendReceiptResultAsync(customer, message, total.Value, cases, caseCount, inventoryDate ?? DateOnly.FromDateTime(DateTime.Today), notes, receiptContactIds, receiptCopyToMe);
-        TempData["Message"] = message;
+            message = await AppendReceiptResultAsync(customer, message, total.Value, cases, caseCount, recordedDate, notes, receiptContactIds, receiptCopyToMe);
+        TempData["Message"] = BrochureReceiptActivityService.AppendClosedMessage(message, closed);
         return RedirectToAction(nameof(Details), new { id = customerId, tab = "brochures" });
     }
 
@@ -726,8 +731,8 @@ public class CustomersController : Controller
         if (customer != null && (inventory.Warehouse != null || inventory.Rack != null || inventory.Bin != null || inventory.Shelf != null))
             WarehouseLocation.Upsert(customer, inventory.Warehouse, inventory.Rack, inventory.Bin, inventory.Shelf);
 
-        await _context.SaveChangesAsync();
-        TempData["Message"] = "Inventory record updated.";
+        var closed = await _receiptActivities.SaveAndCloseAsync(new[] { inventory }, await GetCurrentUserLabelAsync());
+        TempData["Message"] = BrochureReceiptActivityService.AppendClosedMessage("Inventory record updated.", closed);
         return RedirectToAction(nameof(Details), new { id = customerId, tab = "brochures" });
     }
 

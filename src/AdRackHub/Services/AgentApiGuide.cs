@@ -40,7 +40,7 @@ public static class AgentApiGuide
             7. Select Create as a plugin, then install it.
             8. When ChatGPT asks to connect, sign in to AdRackHub as an admin and choose Allow.
 
-            The plugin tools are `search_customers`, `get_customer`, `create_customer`, `update_customer`, `add_contact`, `update_contact`, `create_activity`, `list_activities`, `billing_due`, `billing_outstanding`, `billing_forecast`, `contract_end_dates`, `invoice_reminder_template`, `search_stops`, `list_visits`, and `log_stop_visit`. New records default to Prospect. Creating a Customer, or changing a Prospect to Customer, assigns a brochure id and sends the customer to Wave. There is no delete tool.
+            The plugin tools are `search_customers`, `get_customer`, `create_customer`, `update_customer`, `add_contact`, `update_contact`, `create_activity`, `list_activities`, `billing_due`, `billing_outstanding`, `billing_forecast`, `contract_end_dates`, `invoice_reminder_template`, `route_period_report`, `brochure_receipt_matches`, `search_stops`, `list_visits`, and `log_stop_visit`. New records default to Prospect. Creating a Customer, or changing a Prospect to Customer, assigns a brochure id and sends the customer to Wave. There is no delete tool.
 
             `create_activity` adds a Note, Call, Email, Meeting, Action, Task, or Brochures Needed item. `list_activities` reads open Hub tasks and email follow-ups. `billing_due`, `billing_outstanding`, `billing_forecast`, and `contract_end_dates` read bills due, unpaid invoices, the billing forecast, and contract end dates. They do not send invoices or mark them received. `invoice_reminder_template` reads and renders the Admin invoice reminder. It does not save or send it. `log_stop_visit` records the driver and the before and after photos. Pass each email image attachment as base64.
 
@@ -86,6 +86,8 @@ public static class AgentApiGuide
             - Search stops and list visits.
             - Log a stop visit with the driver and before and after photos.
             - Read bills due, outstanding invoices, the billing forecast, contract end dates, and the invoice reminder template.
+            - Read a four-week route report: inventory receipts, open Brochures Needed requests, dated contract fields, and current contract driver notes.
+            - Preview open Brochures Needed requests that a later positive receipt would close. The preview does not change those requests.
 
             Do not send DELETE. Delete requests return HTTP 405. This API cannot delete records.
 
@@ -322,6 +324,24 @@ public static class AgentApiGuide
 
             Contracts that have an end date, earliest first. Contracts with no end date are left out. Expired contracts stay on the list. `when` is `all` (default), `ending` (today through the next 30 days), `expired`, or `later`. `endingSoonCount` is always the next 30 days, even when `when` filters the list. `search` matches the customer or contract name. `activeMonths` is the service months as a start-end range, such as `4-9` or `1-12`. A split season is more than one range, such as `1-3, 6-9`. This call does not change a contract.
 
+            ## Four-week route report
+
+            `GET /api/agent/reports/route-period`
+
+            Read-only. `weeks` defaults to 4 and cannot exceed 52. `ending` is `yyyy-MM-dd` and defaults to today. The window runs through that ending date and includes both ends. `product` is `Exits`, `RestArea`, or `all`. `routeId` limits the report to one route.
+
+            `receipts` are inventory records saved as Received whose inventory date is inside the window. `openBrochureRequests` are Brochures Needed activities that are still New or Working. `contractDates` are current contracts whose start, end, or next bill date falls in the window. `contractHistory` are imported history lines whose start or end falls in the window. `driverNotes` are the current drivers notes stored on contracts. Hub does not record when a drivers note was added, so those notes are not limited to the window.
+
+            Rows include route assignments and `hubUrl` links when Hub has a page for that record.
+
+            `stopChanges` is present for Exits and for `all`. It is empty, because Hub does not record dated stop additions or removals. A Rest Area report sets `includeStopChanges` to false. `notRecorded` lists the dates Hub does not keep. This call does not change any record.
+
+            ## Brochure receipt match preview
+
+            `GET /api/agent/reports/brochure-receipt-matches`
+
+            Read-only preview of open Brochures Needed requests that were opened on or before a positive receipt for the same customer. `recordsChanged` is 0. Use it to review history before any cleanup. It does not mark requests done.
+
             ## Invoice reminder template
 
             `GET /api/agent/communications/invoice-reminder`
@@ -533,6 +553,8 @@ public static class AgentApiGuide
         var billingOutstandingRef = "#/components/schemas/BillingOutstanding";
         var billingForecastRef = "#/components/schemas/BillingForecast";
         var contractEndDatesRef = "#/components/schemas/ContractEndDates";
+        var routePeriodRef = "#/components/schemas/RoutePeriodReport";
+        var receiptMatchRef = "#/components/schemas/BrochureReceiptMatchPreview";
         var reminderRef = "#/components/schemas/InvoiceReminderTemplate";
         var reminderRenderRef = "#/components/schemas/InvoiceReminderRender";
         var reminderWriteRef = "#/components/schemas/InvoiceReminderWrite";
@@ -747,6 +769,30 @@ public static class AgentApiGuide
                     {
                         ["200"] = Response("Contract end dates.", contractEndDatesRef),
                         ["400"] = ErrorResponse(),
+                        ["401"] = Unauthorized()
+                    })
+                },
+                ["/api/agent/reports/route-period"] = new JsonObject
+                {
+                    ["get"] = Operation("routePeriodReport", "Read inventory receipts, open Brochures Needed requests, dated contract fields, and current driver notes for a route report. Does not change records.", new JsonArray
+                    {
+                        QueryParam("ending", "Last day of the window, yyyy-MM-dd. Omit for today."),
+                        QueryParam("weeks", "Number of weeks, from 1 to 52. Default 4.", "integer"),
+                        QueryParam("product", "Exits, RestArea, or all."),
+                        QueryParam("routeId", "Limit to one route.", "integer")
+                    }, new JsonObject
+                    {
+                        ["200"] = Response("Route report data for the window.", routePeriodRef),
+                        ["400"] = ErrorResponse(),
+                        ["401"] = Unauthorized(),
+                        ["404"] = NotFound()
+                    })
+                },
+                ["/api/agent/reports/brochure-receipt-matches"] = new JsonObject
+                {
+                    ["get"] = Operation("brochureReceiptMatches", "Read-only preview of open Brochures Needed requests that a later positive receipt would close. Does not mark them done.", new JsonArray(), new JsonObject
+                    {
+                        ["200"] = Response("Open requests matched by a later receipt. recordsChanged is 0.", receiptMatchRef),
                         ["401"] = Unauthorized()
                     })
                 },
@@ -1140,6 +1186,41 @@ public static class AgentApiGuide
                         {
                             ["token"] = StringProp("Merge field, such as {{Invoice number}}."),
                             ["description"] = StringProp("What the field becomes.")
+                        }
+                    },
+                    ["RoutePeriodReport"] = new JsonObject
+                    {
+                        ["type"] = "object",
+                        ["description"] = "Read-only route report. stopChanges is empty because Hub does not record dated stop additions or removals.",
+                        ["properties"] = new JsonObject
+                        {
+                            ["from"] = StringProp("First day of the window, yyyy-MM-dd."),
+                            ["to"] = StringProp("Last day of the window, yyyy-MM-dd."),
+                            ["weeks"] = IntProp(),
+                            ["product"] = StringProp("Exits, Rest Area, or all."),
+                            ["routeId"] = IntProp(),
+                            ["readOnly"] = new JsonObject { ["type"] = "boolean" },
+                            ["notRecorded"] = new JsonObject { ["type"] = "array", ["items"] = new JsonObject { ["type"] = "string" } },
+                            ["includeStopChanges"] = new JsonObject { ["type"] = "boolean", ["description"] = "False for a Rest Area report." },
+                            ["stopChangesAvailable"] = new JsonObject { ["type"] = "boolean", ["description"] = "False. Hub does not store these dates." },
+                            ["stopChangesNote"] = StringProp("Why stop changes are empty or omitted."),
+                            ["stopChanges"] = new JsonObject { ["type"] = "array", ["items"] = new JsonObject { ["type"] = "object" } },
+                            ["receipts"] = new JsonObject { ["type"] = "array", ["items"] = new JsonObject { ["type"] = "object" } },
+                            ["openBrochureRequests"] = new JsonObject { ["type"] = "array", ["items"] = new JsonObject { ["type"] = "object" } },
+                            ["contractDates"] = new JsonObject { ["type"] = "array", ["items"] = new JsonObject { ["type"] = "object" } },
+                            ["contractHistory"] = new JsonObject { ["type"] = "array", ["items"] = new JsonObject { ["type"] = "object" } },
+                            ["driverNotes"] = new JsonObject { ["type"] = "array", ["items"] = new JsonObject { ["type"] = "object" } }
+                        }
+                    },
+                    ["BrochureReceiptMatchPreview"] = new JsonObject
+                    {
+                        ["type"] = "object",
+                        ["properties"] = new JsonObject
+                        {
+                            ["note"] = StringProp("Says this preview does not change records."),
+                            ["recordsChanged"] = IntProp(),
+                            ["total"] = IntProp(),
+                            ["items"] = new JsonObject { ["type"] = "array", ["items"] = new JsonObject { ["type"] = "object" } }
                         }
                     },
                     ["InvoiceReminderRender"] = new JsonObject

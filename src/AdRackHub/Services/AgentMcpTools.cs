@@ -14,12 +14,13 @@ namespace AdRackHub.Services;
 public sealed class AgentMcpTools
 {
     public const string Instructions =
-        "Use search_customers before create_customer. New records default to Prospect. Creating a Customer, or changing a Prospect to Customer, assigns a brochure ID and sends it to Wave. Omit unchanged fields; null or \"\" clears a field. No delete. create_activity. list_activities reads open tasks and email follow-ups. billing_due, billing_outstanding, billing_forecast, contract_end_dates, and invoice_reminder_template are read-only. log_stop_visit saves the driver and before and after photos from an email.";
+        "Use search_customers before create_customer. New records default to Prospect. Creating a Customer, or changing a Prospect to Customer, assigns a brochure ID and sends it to Wave. Omit unchanged fields; null or \"\" clears a field. No delete. create_activity. list_activities reads open tasks. billing_due, billing_outstanding, billing_forecast, contract_end_dates, invoice_reminder_template, route_period_report, and brochure_receipt_matches are read-only. log_stop_visit saves the driver and photos.";
 
     private readonly IAgentCustomerApi _api;
     private readonly IAgentActivityApi _activities;
     private readonly IAgentVisitApi _visits;
     private readonly IAgentBillingApi _billing;
+    private readonly IRoutePeriodReportApi _routeReports;
     private readonly IInvoiceReminderReader _reminders;
     private readonly IHttpContextAccessor _http;
     private readonly IOptions<WaveOptions> _wave;
@@ -30,6 +31,7 @@ public sealed class AgentMcpTools
         IAgentActivityApi activities,
         IAgentVisitApi visits,
         IAgentBillingApi billing,
+        IRoutePeriodReportApi routeReports,
         IInvoiceReminderReader reminders,
         IHttpContextAccessor http,
         IOptions<WaveOptions> wave,
@@ -39,6 +41,7 @@ public sealed class AgentMcpTools
         _activities = activities;
         _visits = visits;
         _billing = billing;
+        _routeReports = routeReports;
         _reminders = reminders;
         _http = http;
         _wave = wave;
@@ -325,6 +328,29 @@ public sealed class AgentMcpTools
             AfterFileName = afterFileName,
             AfterContentType = afterContentType
         }, HubBase(), user?.FindFirstValue(ClaimTypes.NameIdentifier), user?.FindFirstValue(ClaimTypes.Email) ?? user?.Identity?.Name, cancellationToken), "log_stop_visit");
+    }
+
+    [Authorize(Policy = McpPolicies.Read)]
+    [McpServerTool(Name = "route_period_report", Title = "Route period report", ReadOnly = true, OpenWorld = false, Destructive = false, Idempotent = true, UseStructuredContent = true)]
+    [Description("Read Hub data for a route report. weeks defaults to 4. ending is yyyy-MM-dd and defaults to today. product is Exits, RestArea, or all. routeId limits the report to one route. Returns inventory receipts, open Brochures Needed requests, dated contract fields, imported contract history, and current contract driver notes. Does not change records. Stop additions and removals are not recorded.")]
+    public Task<RoutePeriodReportDto> RoutePeriodReport(
+        [Description("Last day of the window, yyyy-MM-dd. Omit for today.")] string? ending = null,
+        [Description("Number of weeks ending on that day, from 1 to 52. Omit for 4.")] int? weeks = null,
+        [Description("Exits, RestArea, or all. Omit for all.")] string? product = null,
+        [Description("Limit to one route id.")] int? routeId = null,
+        CancellationToken cancellationToken = default)
+    {
+        RequireScope(McpPolicies.ReadScope);
+        return Complete(_routeReports.BuildAsync(ending, weeks, product, routeId, HubBase(), cancellationToken), "route_period_report");
+    }
+
+    [Authorize(Policy = McpPolicies.Read)]
+    [McpServerTool(Name = "brochure_receipt_matches", Title = "Brochure receipt matches", ReadOnly = true, OpenWorld = false, Destructive = false, Idempotent = true, UseStructuredContent = true)]
+    [Description("Read-only preview of open Brochures Needed requests that were opened on or before a later positive receipt. Nothing is marked done. Use this to review history before any cleanup.")]
+    public Task<BrochureReceiptMatchPreviewDto> BrochureReceiptMatches(CancellationToken cancellationToken = default)
+    {
+        RequireScope(McpPolicies.ReadScope);
+        return Complete(_routeReports.PreviewMatchesAsync(HubBase(), cancellationToken), "brochure_receipt_matches");
     }
 
     private async Task<T> Complete<T>(Task<AgentCallResult<T>> call, string tool)

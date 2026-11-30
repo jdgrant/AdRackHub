@@ -18,6 +18,7 @@ public class AgentApiController : ControllerBase
     private readonly IAgentActivityApi _activities;
     private readonly IAgentVisitApi _visits;
     private readonly IAgentBillingApi _billing;
+    private readonly IRoutePeriodReportApi _routeReports;
     private readonly InvoiceReminderTemplateService _reminders;
     private readonly AgentApiOptions _options;
     private static readonly JsonSerializerOptions VisitJson = new()
@@ -32,6 +33,7 @@ public class AgentApiController : ControllerBase
         IAgentActivityApi activities,
         IAgentVisitApi visits,
         IAgentBillingApi billing,
+        IRoutePeriodReportApi routeReports,
         InvoiceReminderTemplateService reminders,
         IOptions<AgentApiOptions> options,
         ILogger<AgentApiController> logger)
@@ -40,6 +42,7 @@ public class AgentApiController : ControllerBase
         _activities = activities;
         _visits = visits;
         _billing = billing;
+        _routeReports = routeReports;
         _reminders = reminders;
         _options = options.Value;
         _logger = logger;
@@ -204,6 +207,29 @@ public class AgentApiController : ControllerBase
         CancellationToken cancellationToken = default)
     {
         return Execute(() => _billing.ContractEndsAsync(search, when, page, pageSize, AgentApiGuide.BaseUrl(Request), cancellationToken));
+    }
+
+    [HttpGet("reports/route-period")]
+    public Task<IActionResult> RoutePeriod(
+        [FromQuery] string? ending,
+        [FromQuery] int? weeks,
+        [FromQuery] string? product,
+        [FromQuery] int? routeId,
+        CancellationToken cancellationToken)
+    {
+        return Execute(() => _routeReports.BuildAsync(
+            ending,
+            weeks,
+            product,
+            routeId,
+            AgentApiGuide.BaseUrl(Request),
+            cancellationToken));
+    }
+
+    [HttpGet("reports/brochure-receipt-matches")]
+    public Task<IActionResult> BrochureReceiptMatches(CancellationToken cancellationToken)
+    {
+        return Execute(() => _routeReports.PreviewMatchesAsync(AgentApiGuide.BaseUrl(Request), cancellationToken));
     }
 
     [HttpGet("communications/invoice-reminder")]
