@@ -240,6 +240,82 @@ public class DriverChangeReportService : IDriverChangeReportApi
         };
     }
 
+    public async Task<IReadOnlyList<DriverNoteCandidate>> CandidatesAfterAsync(int afterLogId, CancellationToken cancellationToken)
+    {
+        var logs = await _context.ChangeLogs.AsNoTracking()
+            .Where(log => log.Id > afterLogId)
+            .OrderBy(log => log.ChangedAt)
+            .ThenBy(log => log.Id)
+            .ToListAsync(cancellationToken);
+        if (logs.Count == 0)
+            return Array.Empty<DriverNoteCandidate>();
+
+        var routes = await _context.Routes.AsNoTracking().ToDictionaryAsync(route => route.Id, cancellationToken);
+        var customerIds = logs.Where(log => log.CustomerId is > 0).Select(log => log.CustomerId!.Value).Distinct().ToList();
+        var stopIds = logs.Where(log => log.StopId is > 0).Select(log => log.StopId!.Value).Distinct().ToList();
+        var contractIds = logs.Where(log => log.ContractId is > 0).Select(log => log.ContractId!.Value).Distinct().ToList();
+        var customers = customerIds.Count == 0
+            ? new Dictionary<int, string>()
+            : await _context.Customers.AsNoTracking()
+                .Where(customer => customerIds.Contains(customer.Id))
+                .ToDictionaryAsync(customer => customer.Id, customer => customer.CustomerName, cancellationToken);
+        var stops = stopIds.Count == 0
+            ? new Dictionary<int, string>()
+            : await _context.Stops.AsNoTracking()
+                .Where(stop => stopIds.Contains(stop.Id))
+                .ToDictionaryAsync(stop => stop.Id, stop => stop.StopName, cancellationToken);
+        var contractRoutes = contractIds.Count == 0
+            ? new Dictionary<int, List<int>>()
+            : (await _context.CustomerContractRoutes.AsNoTracking()
+                .Where(link => contractIds.Contains(link.CustomerContractId))
+                .Select(link => new { link.CustomerContractId, link.RouteId })
+                .ToListAsync(cancellationToken))
+                .GroupBy(link => link.CustomerContractId)
+                .ToDictionary(group => group.Key, group => group.Select(link => link.RouteId).Distinct().ToList());
+        var customerRoutes = customerIds.Count == 0
+            ? new Dictionary<int, List<int>>()
+            : (await _context.CustomerRoutes.AsNoTracking()
+                .Where(link => customerIds.Contains(link.CustomerId))
+                .Select(link => new { link.CustomerId, link.RouteId })
+                .ToListAsync(cancellationToken))
+                .GroupBy(link => link.CustomerId)
+                .ToDictionary(group => group.Key, group => group.Select(link => link.RouteId).Distinct().ToList());
+        var inventoryIds = logs
+            .Where(log => log.ChangeType == ChangeTypes.Inventory && int.TryParse(log.RecordId, NumberStyles.Integer, CultureInfo.InvariantCulture, out _))
+            .Select(log => int.Parse(log.RecordId!, CultureInfo.InvariantCulture))
+            .Distinct()
+            .ToList();
+        var inventories = inventoryIds.Count == 0
+            ? new Dictionary<int, CustomerBrochureInventory>()
+            : await _context.CustomerBrochureInventories.AsNoTracking()
+                .Where(row => inventoryIds.Contains(row.Id))
+                .ToDictionaryAsync(row => row.Id, cancellationToken);
+
+        var candidates = new List<DriverNoteCandidate>();
+        foreach (var log in logs)
+        {
+            var line = Describe(log, customers, stops, inventories);
+            if (line == null)
+                continue;
+            var routeNames = RouteIdsFor(log, contractRoutes, customerRoutes)
+                .Where(routes.ContainsKey)
+                .Select(id => routes[id].RouteName)
+                .Distinct()
+                .OrderBy(name => name)
+                .ToList();
+            candidates.Add(new DriverNoteCandidate
+            {
+                Key = "log:" + log.Id.ToString(CultureInfo.InvariantCulture),
+                ChangeLogId = log.Id,
+                Date = line.Date.ToString("M/d/yyyy", CultureInfo.InvariantCulture),
+                Routes = routeNames.Count == 0 ? "No route" : string.Join(", ", routeNames),
+                Text = line.Text
+            });
+        }
+
+        return candidates;
+    }
+
     private static IEnumerable<int> RouteIdsFor(
         ChangeLog log,
         IReadOnlyDictionary<int, List<int>> contractRoutes,

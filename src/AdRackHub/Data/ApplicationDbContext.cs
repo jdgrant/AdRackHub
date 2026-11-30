@@ -40,6 +40,8 @@ public class ApplicationDbContext : IdentityDbContext<ApplicationUser>
     public DbSet<InvoiceReminderTemplate> InvoiceReminderTemplates => Set<InvoiceReminderTemplate>();
     public DbSet<InvoiceReminderTemplateRevision> InvoiceReminderTemplateRevisions => Set<InvoiceReminderTemplateRevision>();
     public DbSet<ChangeLog> ChangeLogs => Set<ChangeLog>();
+    public DbSet<DriverNoteIssue> DriverNoteIssues => Set<DriverNoteIssue>();
+    public DbSet<DriverNoteIssueLine> DriverNoteIssueLines => Set<DriverNoteIssueLine>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -338,6 +340,25 @@ public class ApplicationDbContext : IdentityDbContext<ApplicationUser>
             e.HasIndex(log => log.ChangedAt);
             e.HasIndex(log => new { log.ChangeType, log.ChangedAt });
             e.HasIndex(log => log.RouteId);
+        });
+
+        modelBuilder.Entity<DriverNoteIssue>(e =>
+        {
+            e.Property(issue => issue.Title).HasMaxLength(200);
+            e.Property(issue => issue.PublishedBy).HasMaxLength(100);
+            e.HasIndex(issue => issue.PublishedAt);
+        });
+
+        modelBuilder.Entity<DriverNoteIssueLine>(e =>
+        {
+            e.Property(line => line.Routes).HasMaxLength(300);
+            e.Property(line => line.DateText).HasMaxLength(20);
+            e.Property(line => line.Text).HasMaxLength(500);
+            e.HasIndex(line => line.ChangeLogId);
+            e.HasOne(line => line.DriverNoteIssue)
+                .WithMany(issue => issue.Lines)
+                .HasForeignKey(line => line.DriverNoteIssueId)
+                .OnDelete(DeleteBehavior.Cascade);
         });
     }
 

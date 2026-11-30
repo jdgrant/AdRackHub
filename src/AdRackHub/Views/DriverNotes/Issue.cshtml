@@ -1,0 +1,35 @@
+@model DriverNoteDocumentPage
+@{
+    ViewData["Title"] = Model.Title;
+}
+
+<div class="page-header d-flex flex-wrap justify-content-between align-items-center gap-2">
+    <div>
+        <h1 class="h2 mb-0">@Model.Title</h1>
+        <p class="text-muted mb-0">@(Model.Since == null ? Model.PublishedOn : $"Since {Model.Since}")</p>
+    </div>
+    <div class="d-flex gap-2">
+        <a class="btn btn-primary" asp-action="Pdf" asp-route-id="@Model.Id">Download PDF</a>
+        <a class="btn btn-outline-secondary" asp-action="Index">Back to changes</a>
+    </div>
+</div>
+
+@if (Model.Sections.Count == 0)
+{
+    <p>No changes were included in this note.</p>
+}
+else
+{
+    @foreach (var section in Model.Sections)
+    {
+        <section class="mb-4">
+            <h2 class="h4">@(section.RouteName)</h2>
+            <ul class="list-unstyled mb-0">
+                @foreach (var line in section.Lines)
+                {
+                    <li class="mb-1"><span class="text-muted">@line.Date</span> @line.Text</li>
+                }
+            </ul>
+        </section>
+    }
+}

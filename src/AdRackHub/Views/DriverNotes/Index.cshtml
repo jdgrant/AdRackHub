@@ -1,0 +1,61 @@
+@model DriverNotesDraftPage
+@{
+    ViewData["Title"] = "Driver notes";
+}
+
+<div class="page-header">
+    <h1 class="h2 mb-0">Driver notes</h1>
+</div>
+
+@if (TempData["Error"] is string error)
+{
+    <div class="alert alert-warning">@error</div>
+}
+
+@if (Model.PreviousPublishedOn == null)
+{
+    <p class="text-muted">No driver note has been published yet. This list is the last 4 weeks: brochure receipts, new Brochures Needed requests, and any stop or driver-note changes saved since logging started. Older stop changes and older driver-note edits were not dated, so they are not included.</p>
+}
+else
+{
+    <p class="text-muted">Changes since <a asp-action="Issue" asp-route-id="@Model.PreviousIssueId">@Model.PreviousTitle</a>, published @Model.PreviousPublishedOn. Unchecked lines are left out of this note and do not come back.</p>
+}
+
+@if (Model.Items.Count == 0)
+{
+    <p>@(Model.PreviousPublishedOn == null ? "Nothing changed in the last 4 weeks." : "No new changes since the last note.")</p>
+}
+else
+{
+    <form asp-action="Publish" method="post">
+        @Html.AntiForgeryToken()
+        <ul class="list-unstyled mb-4">
+            @foreach (var item in Model.Items)
+            {
+                <li class="border-bottom py-2">
+                    <input type="hidden" name="shown" value="@item.Key" />
+                    <label class="d-flex gap-2 align-items-start mb-0">
+                        <input class="form-check-input mt-1" type="checkbox" name="include" value="@item.Key" checked />
+                        <span>
+                            <span class="text-muted">@item.Date</span>
+                            <strong>@item.Routes</strong>
+                            @item.Text
+                        </span>
+                    </label>
+                </li>
+            }
+        </ul>
+        <button class="btn btn-primary" type="submit">Publish this note</button>
+    </form>
+}
+
+@if (Model.EarlierNotes.Count > 0)
+{
+    <h2 class="h5 mt-5">Published notes</h2>
+    <ul>
+        @foreach (var note in Model.EarlierNotes)
+        {
+            <li><a asp-action="Issue" asp-route-id="@note.Id">@note.Title</a> — @note.IncludedCount included</li>
+        }
+    </ul>
+}

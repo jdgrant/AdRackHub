@@ -102,6 +102,8 @@ builder.Services.AddScoped<IAgentBillingApi>(sp => sp.GetRequiredService<AgentBi
 builder.Services.AddScoped<BrochureReceiptActivityService>();
 builder.Services.AddScoped<RoutePeriodReportService>();
 builder.Services.AddScoped<DriverChangeReportService>();
+builder.Services.AddScoped<DriverNotesIssueService>();
+builder.Services.AddScoped<IDriverNotesIssueApi>(sp => sp.GetRequiredService<DriverNotesIssueService>());
 builder.Services.AddScoped<IDriverChangeReportApi>(sp => sp.GetRequiredService<DriverChangeReportService>());
 builder.Services.AddScoped<IRoutePeriodReportApi>(sp => sp.GetRequiredService<RoutePeriodReportService>());
 builder.Services.AddScoped<InvoiceReminderTemplateService>();

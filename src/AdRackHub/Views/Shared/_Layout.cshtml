@@ -27,7 +27,7 @@
                         {
                             <li class="nav-item"><a class="nav-link" asp-controller="Customers" asp-action="Index">Customers</a></li>
                             <li class="nav-item"><a class="nav-link" asp-controller="Prospects" asp-action="Index">Prospects</a></li>
-                            <li class="nav-item"><a class="nav-link@(string.Equals(ViewContext.RouteData.Values["controller"] as string, "Contacts", StringComparison.OrdinalIgnoreCase) ? " active" : null)" asp-controller="Contacts" asp-action="LinkedIn">LinkedIn</a></li>
+                            <li class="nav-item"><a class="nav-link@(string.Equals(ViewContext.RouteData.Values["controller"] as string, "DriverNotes", StringComparison.OrdinalIgnoreCase) ? " active" : null)" asp-controller="DriverNotes" asp-action="Index">Driver notes</a></li>
                             <li class="nav-item dropdown">
                                 <a class="nav-link dropdown-toggle@(string.Equals(ViewContext.RouteData.Values["controller"] as string, "Billing", StringComparison.OrdinalIgnoreCase) ? " active" : null)" href="#" data-bs-toggle="dropdown">Billing</a>
                                 <ul class="dropdown-menu">
