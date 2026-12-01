@@ -145,11 +145,7 @@ public class DriverChangeReportService : IDriverChangeReportApi
             : await _context.Customers.AsNoTracking()
                 .Where(customer => customerIds.Contains(customer.Id))
                 .ToDictionaryAsync(customer => customer.Id, customer => customer.CustomerName, cancellationToken);
-        var stops = stopIds.Count == 0
-            ? new Dictionary<int, string>()
-            : await _context.Stops.AsNoTracking()
-                .Where(stop => stopIds.Contains(stop.Id))
-                .ToDictionaryAsync(stop => stop.Id, stop => stop.StopName, cancellationToken);
+        var stops = await LoadStopsAsync(stopIds, cancellationToken);
         var contractRoutes = contractIds.Count == 0
             ? new Dictionary<int, List<int>>()
             : (await _context.CustomerContractRoutes.AsNoTracking()
@@ -181,7 +177,7 @@ public class DriverChangeReportService : IDriverChangeReportApi
         var drafts = new Dictionary<int, List<DraftLine>>();
         foreach (var log in logs)
         {
-            foreach (var targetRouteId in RouteIdsFor(log, contractRoutes, customerRoutes))
+            foreach (var targetRouteId in RouteIdsFor(log, contractRoutes, customerRoutes, stops))
             {
                 if (!routeById.TryGetValue(targetRouteId, out var route))
                     continue;
@@ -190,6 +186,11 @@ public class DriverChangeReportService : IDriverChangeReportApi
                 if (routeId is int only && route.Id != only)
                     continue;
                 if (!includeStops && log.ChangeType is ChangeTypes.Stop or ChangeTypes.StopAssignment)
+                    continue;
+                if (log.ChangeType == ChangeTypes.Stop
+                    && log.Action == ChangeActions.Update
+                    && log.StopId is int movedStopId
+                    && logs.Any(other => other.Id != log.Id && other.ChangeType == ChangeTypes.Stop && other.Action == ChangeActions.Insert && other.StopId == movedStopId))
                     continue;
 
                 var line = Describe(log, customers, stops, inventories);
@@ -259,11 +260,7 @@ public class DriverChangeReportService : IDriverChangeReportApi
             : await _context.Customers.AsNoTracking()
                 .Where(customer => customerIds.Contains(customer.Id))
                 .ToDictionaryAsync(customer => customer.Id, customer => customer.CustomerName, cancellationToken);
-        var stops = stopIds.Count == 0
-            ? new Dictionary<int, string>()
-            : await _context.Stops.AsNoTracking()
-                .Where(stop => stopIds.Contains(stop.Id))
-                .ToDictionaryAsync(stop => stop.Id, stop => stop.StopName, cancellationToken);
+        var stops = await LoadStopsAsync(stopIds, cancellationToken);
         var contractRoutes = contractIds.Count == 0
             ? new Dictionary<int, List<int>>()
             : (await _context.CustomerContractRoutes.AsNoTracking()
@@ -280,6 +277,10 @@ public class DriverChangeReportService : IDriverChangeReportApi
                 .ToListAsync(cancellationToken))
                 .GroupBy(link => link.CustomerId)
                 .ToDictionary(group => group.Key, group => group.Select(link => link.RouteId).Distinct().ToList());
+        var insertedStopIds = logs
+            .Where(log => log.ChangeType == ChangeTypes.Stop && log.Action == ChangeActions.Insert && log.StopId is > 0)
+            .Select(log => log.StopId!.Value)
+            .ToHashSet();
         var inventoryIds = logs
             .Where(log => log.ChangeType == ChangeTypes.Inventory && int.TryParse(log.RecordId, NumberStyles.Integer, CultureInfo.InvariantCulture, out _))
             .Select(log => int.Parse(log.RecordId!, CultureInfo.InvariantCulture))
@@ -294,10 +295,15 @@ public class DriverChangeReportService : IDriverChangeReportApi
         var candidates = new List<DriverNoteCandidate>();
         foreach (var log in logs)
         {
+            if (log.ChangeType == ChangeTypes.Stop
+                && log.Action == ChangeActions.Update
+                && log.StopId is int movedStopId
+                && insertedStopIds.Contains(movedStopId))
+                continue;
             var line = Describe(log, customers, stops, inventories);
             if (line == null)
                 continue;
-            var routeNames = RouteIdsFor(log, contractRoutes, customerRoutes)
+            var routeNames = RouteIdsFor(log, contractRoutes, customerRoutes, stops)
                 .Where(routes.ContainsKey)
                 .Select(id => routes[id].RouteName)
                 .Distinct()
@@ -316,11 +322,31 @@ public class DriverChangeReportService : IDriverChangeReportApi
         return candidates;
     }
 
+    private async Task<Dictionary<int, StopPlace>> LoadStopsAsync(List<int> stopIds, CancellationToken cancellationToken)
+    {
+        if (stopIds.Count == 0)
+            return new Dictionary<int, StopPlace>();
+        return await _context.Stops.AsNoTracking()
+            .Where(stop => stopIds.Contains(stop.Id))
+            .ToDictionaryAsync(
+                stop => stop.Id,
+                stop => new StopPlace(stop.StopName, stop.City, stop.State, stop.RouteId),
+                cancellationToken);
+    }
+
     private static IEnumerable<int> RouteIdsFor(
         ChangeLog log,
         IReadOnlyDictionary<int, List<int>> contractRoutes,
-        IReadOnlyDictionary<int, List<int>> customerRoutes)
+        IReadOnlyDictionary<int, List<int>> customerRoutes,
+        IReadOnlyDictionary<int, StopPlace> stops)
     {
+        if (log.ChangeType is ChangeTypes.Stop or ChangeTypes.StopAssignment
+            && log.StopId is int placedStopId
+            && stops.TryGetValue(placedStopId, out var place))
+        {
+            return [place.RouteId];
+        }
+
         if (log.ChangeType is ChangeTypes.Contract or ChangeTypes.DriverNote
             && log.ContractId is int contractId
             && contractRoutes.TryGetValue(contractId, out var fromContract)
@@ -345,12 +371,12 @@ public class DriverChangeReportService : IDriverChangeReportApi
     private static DraftLine? Describe(
         ChangeLog log,
         IReadOnlyDictionary<int, string> customers,
-        IReadOnlyDictionary<int, string> stops,
+        IReadOnlyDictionary<int, StopPlace> stops,
         IReadOnlyDictionary<int, CustomerBrochureInventory> inventories)
     {
         var day = BrochureReceiptActivityService.OpenedOn(log.ChangedAt);
         var customer = CustomerName(customers, log.CustomerId);
-        var stop = log.StopId is int stopId && stops.TryGetValue(stopId, out var stopName) ? stopName : "a stop";
+        var stop = StopLabel(log.StopId is int stopId && stops.TryGetValue(stopId, out var place) ? place : null);
 
         switch (log.ChangeType)
         {
@@ -366,6 +392,8 @@ public class DriverChangeReportService : IDriverChangeReportApi
                 return Line(day, log.CustomerId, $"{customer} removed from {stop}", stopRemoval: true);
             case ChangeTypes.Stop when log.Action == ChangeActions.Insert:
                 return Line(day, null, $"Stop added: {stop}");
+            case ChangeTypes.Stop when log.Action == ChangeActions.Update && TryChange(log.Detail, "RouteId", out _, out _):
+                return Line(day, null, $"Stop moved: {stop}");
             case ChangeTypes.Stop when log.Action == ChangeActions.Delete:
                 return Line(day, null, $"Stop removed: {stop}");
             case ChangeTypes.ContractRoute when log.Action == ChangeActions.Insert:
@@ -536,6 +564,14 @@ public class DriverChangeReportService : IDriverChangeReportApi
             AllStops = allStops
         };
 
+    private static string StopLabel(StopPlace? stop)
+    {
+        if (stop == null || string.IsNullOrWhiteSpace(stop.Name))
+            return "a stop";
+        var place = string.Join(", ", new[] { stop.City, stop.State }.Where(part => !string.IsNullOrWhiteSpace(part)));
+        return place.Length == 0 ? stop.Name : stop.Name + ", " + place;
+    }
+
     private static string CustomerName(IReadOnlyDictionary<int, string> customers, int? customerId)
         => customerId is int id && customers.TryGetValue(id, out var name) && !string.IsNullOrWhiteSpace(name)
             ? name
@@ -671,6 +707,8 @@ public class DriverChangeReportService : IDriverChangeReportApi
     }
 
     private static string FormatDay(DateOnly day) => day.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+
+    private sealed record StopPlace(string Name, string? City, string? State, int RouteId);
 
     private sealed class DraftLine
     {

@@ -64,6 +64,35 @@ public class DriverNotesIssueTests
         Assert.True(pdf!.Length > 100);
     }
 
+    [Fact]
+    public async Task StopAddedOnTheWrongRouteShowsOnItsCurrentRouteWithCity()
+    {
+        await using var db = NewDb();
+        var ohio = new Route { RouteName = "Exit - Central OH", Price = 10m, Status = RouteStatus.Active };
+        var kentucky = new Route { RouteName = "Exit - I-65 & 24", Price = 10m, Status = RouteStatus.Active };
+        db.Routes.AddRange(ohio, kentucky);
+        await db.SaveChangesAsync();
+        var stop = new Stop
+        {
+            RouteId = ohio.Id,
+            StopName = "Everhome Suites",
+            City = "Bowling Green",
+            State = "KY",
+            StopType = StopType.Hotel
+        };
+        db.Stops.Add(stop);
+        await db.SaveChangesAsync();
+        stop.RouteId = kentucky.Id;
+        await db.SaveChangesAsync();
+
+        var notes = new DriverNotesIssueService(db, new DriverChangeReportService(db));
+        var draft = await notes.DraftAsync(CancellationToken.None);
+        var line = Assert.Single(draft.Items, item => item.Text.Contains("Everhome"));
+        Assert.Equal("Exit - I-65 & 24", line.Routes);
+        Assert.Contains("Bowling Green, KY", line.Text);
+        Assert.DoesNotContain(draft.Items, item => item.Routes.Contains("Central OH"));
+    }
+
     private static ApplicationDbContext NewDb()
     {
         var options = new DbContextOptionsBuilder<ApplicationDbContext>()
