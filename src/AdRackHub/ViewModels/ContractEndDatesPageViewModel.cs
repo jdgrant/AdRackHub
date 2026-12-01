@@ -24,7 +24,10 @@ public class ContractEndDateRow
     public bool IsProposal { get; init; }
     public string TermLabel { get; init; } = string.Empty;
     public DateOnly EndDate { get; init; }
+    public DateOnly? NextBillDate { get; init; }
     public int DaysUntilEnd { get; init; }
+
+    public bool IsExtended => NextBillDate is DateOnly next && next > EndDate;
 
     public bool IsExpired => DaysUntilEnd < 0;
     public bool IsEndingSoon => DaysUntilEnd is >= 0 and <= EndingSoonDays;

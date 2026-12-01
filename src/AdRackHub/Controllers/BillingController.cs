@@ -356,6 +356,7 @@ public class BillingController : Controller
                         IsProposal = contract.IsProposal,
                         TermLabel = BillingTermDisplay.Label(contract),
                         EndDate = endDate,
+                        NextBillDate = contract.NextBillDate,
                         DaysUntilEnd = endDate.DayNumber - asOf.DayNumber
                     };
                 })

@@ -9,7 +9,7 @@
 
 <partial name="_BillingNav" />
 
-<p class="text-muted">Clients with a contract end date, earliest first. Expired contracts stay on this list until the date is cleared or updated.</p>
+<p class="text-muted">Clients with a contract end date, earliest first. Expired contracts stay on this list until the date is cleared or updated. When billing continues past that end date, the next bill date is shown.</p>
 
 @if (Model.Proposals.Count > 0)
 {
@@ -87,6 +87,7 @@
                 <th>Contract</th>
                 <th>Term</th>
                 <th>Ends</th>
+                <th>Next bill</th>
                 <th>Status</th>
                 <th></th>
             </tr>
@@ -95,14 +96,14 @@
         @if (Model.Rows.Count == 0)
         {
             <tr>
-                <td colspan="6" class="text-muted">No contracts have an end date set.</td>
+                <td colspan="7" class="text-muted">No contracts have an end date set.</td>
             </tr>
         }
         else
         {
             foreach (var row in Model.Rows)
             {
-                <tr class="@(row.IsExpired ? "text-muted" : null)">
+                <tr class="@(row.IsExpired && !row.IsExtended ? "text-muted" : null)">
                     <td>
                         <a asp-controller="Customers" asp-action="Details" asp-route-id="@row.CustomerId">@row.CustomerName</a>
                     </td>
@@ -115,6 +116,16 @@
                     </td>
                     <td>@row.TermLabel</td>
                     <td class="text-nowrap">@row.EndDate.ToString("MMM d, yyyy")</td>
+                    <td class="text-nowrap">
+                        @if (row.IsExtended)
+                        {
+                            @row.NextBillDate!.Value.ToString("MMM d, yyyy")
+                        }
+                        else
+                        {
+                            <span class="text-muted">—</span>
+                        }
+                    </td>
                     <td class="text-nowrap">
                         @if (row.IsExpired)
                         {
