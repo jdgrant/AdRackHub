@@ -93,6 +93,35 @@ public class DriverNotesIssueTests
         Assert.DoesNotContain(draft.Items, item => item.Routes.Contains("Central OH"));
     }
 
+    [Fact]
+    public async Task AReceiptOnTwoRoutesIsListedUnderEachRoute()
+    {
+        await using var db = NewDb();
+        var first = new Route { RouteName = "Exit - I-65 & 24", Price = 10m, Status = RouteStatus.Active };
+        var second = new Route { RouteName = "Exit - Louisville", Price = 10m, Status = RouteStatus.Active };
+        var customer = new Customer { CustomerName = "KY Trails", Type = CustomerType.Customer, Status = CustomerStatus.Active };
+        db.AddRange(first, second, customer);
+        await db.SaveChangesAsync();
+        db.CustomerRoutes.AddRange(
+            new CustomerRoute { CustomerId = customer.Id, RouteId = first.Id, Status = CustomerRouteStatus.Active },
+            new CustomerRoute { CustomerId = customer.Id, RouteId = second.Id, Status = CustomerRouteStatus.Active });
+        db.CustomerBrochureInventories.Add(new CustomerBrochureInventory
+        {
+            CustomerId = customer.Id,
+            InventoryDate = DateOnly.FromDateTime(DateTime.Today),
+            Kind = BrochureInventoryKind.Received,
+            Quantity = 600
+        });
+        await db.SaveChangesAsync();
+
+        var notes = new DriverNotesIssueService(db, new DriverChangeReportService(db));
+        var draft = await notes.DraftAsync(CancellationToken.None);
+        var lines = draft.Items.Where(item => item.Text.Contains("received 600 brochures")).ToList();
+        Assert.Equal(2, lines.Count);
+        Assert.Contains(lines, item => item.Routes == "Exit - I-65 & 24");
+        Assert.Contains(lines, item => item.Routes == "Exit - Louisville");
+    }
+
     private static ApplicationDbContext NewDb()
     {
         var options = new DbContextOptionsBuilder<ApplicationDbContext>()

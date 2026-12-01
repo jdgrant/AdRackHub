@@ -309,14 +309,19 @@ public class DriverChangeReportService : IDriverChangeReportApi
                 .Distinct()
                 .OrderBy(name => name)
                 .ToList();
-            candidates.Add(new DriverNoteCandidate
+            if (routeNames.Count == 0)
+                routeNames.Add("No route");
+            foreach (var routeName in routeNames)
             {
-                Key = "log:" + log.Id.ToString(CultureInfo.InvariantCulture),
-                ChangeLogId = log.Id,
-                Date = line.Date.ToString("M/d/yyyy", CultureInfo.InvariantCulture),
-                Routes = routeNames.Count == 0 ? "No route" : string.Join(", ", routeNames),
-                Text = line.Text
-            });
+                candidates.Add(new DriverNoteCandidate
+                {
+                    Key = "log:" + log.Id.ToString(CultureInfo.InvariantCulture) + ":" + routeName,
+                    ChangeLogId = log.Id,
+                    Date = line.Date.ToString("M/d/yyyy", CultureInfo.InvariantCulture),
+                    Routes = routeName,
+                    Text = line.Text
+                });
+            }
         }
 
         return candidates;

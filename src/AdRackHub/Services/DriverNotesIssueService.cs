@@ -194,7 +194,8 @@ public class DriverNotesIssueService : IDriverNotesIssueApi
         var loggedNoteIds = await LoggedRecordIdsAsync(afterLogId, ChangeTypes.BrochuresNeeded, cancellationToken);
         var dated = await DatedCandidatesAsync(publishedAt, floor, loggedInventoryIds, loggedNoteIds, cancellationToken);
         return logged.Concat(dated)
-            .OrderBy(item => ParseDate(item.Date))
+            .OrderBy(item => item.Routes, StringComparer.OrdinalIgnoreCase)
+            .ThenBy(item => ParseDate(item.Date))
             .ThenBy(item => item.Text, StringComparer.Ordinal)
             .ToList();
     }
@@ -245,7 +246,7 @@ public class DriverNotesIssueService : IDriverNotesIssueApi
             .Distinct()
             .ToList();
         var routesByCustomer = customerIds.Count == 0
-            ? new Dictionary<int, string>()
+            ? new Dictionary<int, List<string>>()
             : (await _context.CustomerRoutes.AsNoTracking()
                 .Where(link => customerIds.Contains(link.CustomerId))
                 .Select(link => new { link.CustomerId, link.Route.RouteName })
@@ -253,20 +254,24 @@ public class DriverNotesIssueService : IDriverNotesIssueApi
                 .GroupBy(link => link.CustomerId)
                 .ToDictionary(
                     group => group.Key,
-                    group => string.Join(", ", group.Select(link => link.RouteName).Distinct().OrderBy(name => name)));
+                    group => group.Select(link => link.RouteName)
+                        .Where(name => !string.IsNullOrWhiteSpace(name))
+                        .Distinct()
+                        .OrderBy(name => name)
+                        .ToList());
 
         var items = new List<DriverNoteCandidate>();
         foreach (var receipt in receiptRows)
         {
             if (skipInventoryIds.Contains(receipt.Id))
                 continue;
-            items.Add(new DriverNoteCandidate
-            {
-                Key = "inventory:" + receipt.Id.ToString(CultureInfo.InvariantCulture),
-                Date = receipt.InventoryDate.ToString("M/d/yyyy", CultureInfo.InvariantCulture),
-                Routes = routesByCustomer.GetValueOrDefault(receipt.CustomerId) ?? "No route",
-                Text = $"{receipt.Customer.CustomerName} received {receipt.Quantity.ToString(CultureInfo.InvariantCulture)} brochures"
-            });
+            AddForEachRoute(
+                items,
+                routesByCustomer,
+                receipt.CustomerId,
+                "inventory:" + receipt.Id.ToString(CultureInfo.InvariantCulture),
+                receipt.InventoryDate.ToString("M/d/yyyy", CultureInfo.InvariantCulture),
+                $"{receipt.Customer.CustomerName} received {receipt.Quantity.ToString(CultureInfo.InvariantCulture)} brochures");
         }
 
         foreach (var note in noteRows)
@@ -274,16 +279,39 @@ public class DriverNotesIssueService : IDriverNotesIssueApi
             if (skipNoteIds.Contains(note.Id))
                 continue;
             var body = string.IsNullOrWhiteSpace(note.Body) ? "" : ": " + note.Body.Replace('\r', ' ').Replace('\n', ' ').Trim();
-            items.Add(new DriverNoteCandidate
-            {
-                Key = "note:" + note.Id.ToString(CultureInfo.InvariantCulture),
-                Date = BrochureReceiptActivityService.OpenedOn(note.CreatedAt).ToString("M/d/yyyy", CultureInfo.InvariantCulture),
-                Routes = routesByCustomer.GetValueOrDefault(note.CustomerId) ?? "No route",
-                Text = $"{note.Customer.CustomerName} needs brochures{body}"
-            });
+            AddForEachRoute(
+                items,
+                routesByCustomer,
+                note.CustomerId,
+                "note:" + note.Id.ToString(CultureInfo.InvariantCulture),
+                BrochureReceiptActivityService.OpenedOn(note.CreatedAt).ToString("M/d/yyyy", CultureInfo.InvariantCulture),
+                $"{note.Customer.CustomerName} needs brochures{body}");
         }
 
         return items;
+    }
+
+    private static void AddForEachRoute(
+        List<DriverNoteCandidate> items,
+        IReadOnlyDictionary<int, List<string>> routesByCustomer,
+        int customerId,
+        string keyPrefix,
+        string date,
+        string text)
+    {
+        var names = routesByCustomer.GetValueOrDefault(customerId);
+        if (names == null || names.Count == 0)
+            names = ["No route"];
+        foreach (var name in names)
+        {
+            items.Add(new DriverNoteCandidate
+            {
+                Key = keyPrefix + ":" + name,
+                Date = date,
+                Routes = name,
+                Text = text
+            });
+        }
     }
 
     private static DateTime ParseDate(string value)

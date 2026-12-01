@@ -14,7 +14,7 @@
 
 @if (Model.PreviousPublishedOn == null)
 {
-    <p class="text-muted">No driver note has been published yet. This list is the last 4 weeks: brochure receipts, new Brochures Needed requests, and any stop or driver-note changes saved since logging started. Older stop changes and older driver-note edits were not dated, so they are not included.</p>
+    <p class="text-muted">No driver note has been published yet. This list is the last 4 weeks, broken out by route. A change that belongs to more than one route is listed under each of those routes. Older stop changes and older driver-note edits were not dated, so they are not included.</p>
 }
 else
 {
@@ -29,22 +29,25 @@ else
 {
     <form asp-action="Publish" method="post">
         @Html.AntiForgeryToken()
-        <ul class="list-unstyled mb-4">
-            @foreach (var item in Model.Items)
-            {
-                <li class="border-bottom py-2">
-                    <input type="hidden" name="shown" value="@item.Key" />
-                    <label class="d-flex gap-2 align-items-start mb-0">
-                        <input class="form-check-input mt-1" type="checkbox" name="include" value="@item.Key" checked />
-                        <span>
-                            <span class="text-muted">@item.Date</span>
-                            <strong>@item.Routes</strong>
-                            @item.Text
-                        </span>
-                    </label>
-                </li>
-            }
-        </ul>
+        @foreach (var group in Model.Items.GroupBy(item => item.Routes))
+        {
+            <h2 class="h5 mt-4">@group.Key</h2>
+            <ul class="list-unstyled mb-4">
+                @foreach (var item in group)
+                {
+                    <li class="border-bottom py-2">
+                        <input type="hidden" name="shown" value="@item.Key" />
+                        <label class="d-flex gap-2 align-items-start mb-0">
+                            <input class="form-check-input mt-1" type="checkbox" name="include" value="@item.Key" checked />
+                            <span>
+                                <span class="text-muted">@item.Date</span>
+                                @item.Text
+                            </span>
+                        </label>
+                    </li>
+                }
+            </ul>
+        }
         <button class="btn btn-primary" type="submit">Publish this note</button>
     </form>
 }
