@@ -78,6 +78,8 @@ public class CustomerRouteLocationsExportTests
         Assert.Equal("RestArea", sheet.Cell(3, 4).GetString());
         Assert.Equal("Louisville, KY", sheet.Cell(3, 5).GetString());
         Assert.Equal("Acme - Widgets route locations.xlsx", CustomerRouteLocationsExportService.FileName(customer));
+        Assert.Equal("Exit - I-65 & 24 stops.xlsx", CustomerRouteLocationsExportService.RouteFileName("Exit - I-65 & 24"));
+        Assert.Equal("route stops.xlsx", CustomerRouteLocationsExportService.AllRoutesFileName);
     }
 
     [Fact]

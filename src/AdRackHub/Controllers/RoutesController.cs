@@ -44,22 +44,73 @@ public class RoutesController : Controller
 
     public async Task<IActionResult> Index(RouteStatus? status, RouteProduct? product)
     {
-        var query = _context.Routes
-            .Include(r => r.Stops)
-            .Include(r => r.CustomerRoutes)
-            .AsQueryable();
-
-        if (status.HasValue)
-            query = query.Where(r => r.Status == status.Value);
-
-        if (product == RouteProduct.RestArea)
-            query = query.Where(r => r.RouteName.Contains("Rest Area"));
-        else if (product == RouteProduct.Exits)
-            query = query.Where(r => !r.RouteName.Contains("Rest Area"));
+        var query = FilterRoutes(
+            _context.Routes
+                .Include(r => r.Stops)
+                .Include(r => r.CustomerRoutes)
+                .AsQueryable(),
+            status,
+            product);
 
         ViewBag.Status = status;
         ViewBag.Product = product;
         return View(await query.OrderBy(r => r.RouteName).ToListAsync());
+    }
+
+    public async Task<IActionResult> ExportStops(int? id, RouteStatus? status, RouteProduct? product)
+    {
+        var query = _context.Routes
+            .AsNoTracking()
+            .Include(route => route.Stops)
+            .AsQueryable();
+
+        if (id is int routeId)
+            query = query.Where(route => route.Id == routeId);
+        else
+            query = FilterRoutes(query, status, product);
+
+        var routes = await query.OrderBy(route => route.RouteName).ToListAsync();
+        if (id.HasValue && routes.Count == 0)
+            return NotFound();
+
+        var outlines = routes
+            .Select(route => new ContractedRouteOutline
+            {
+                Route = route,
+                AllStops = true,
+                Stops = route.Stops
+                    .Where(stop => stop.Status == StopStatus.Active)
+                    .OrderBy(stop => stop.StepNumber.HasValue ? 0 : 1)
+                    .ThenBy(stop => stop.StepNumber)
+                    .ThenBy(stop => stop.StopName)
+                    .ToList(),
+                Contracts = Array.Empty<CustomerContract>()
+            })
+            .ToList();
+
+        var stream = new MemoryStream();
+        CustomerRouteLocationsExportService.Write(stream, outlines);
+        stream.Position = 0;
+        var fileName = routes.Count == 1 && id.HasValue
+            ? CustomerRouteLocationsExportService.RouteFileName(routes[0].RouteName)
+            : CustomerRouteLocationsExportService.AllRoutesFileName;
+        return File(stream, CustomerRouteLocationsExportService.ContentType, fileName);
+    }
+
+    private static IQueryable<DistributionRoute> FilterRoutes(
+        IQueryable<DistributionRoute> query,
+        RouteStatus? status,
+        RouteProduct? product)
+    {
+        if (status.HasValue)
+            query = query.Where(route => route.Status == status.Value);
+
+        if (product == RouteProduct.RestArea)
+            query = query.Where(route => route.RouteName.Contains("Rest Area"));
+        else if (product == RouteProduct.Exits)
+            query = query.Where(route => !route.RouteName.Contains("Rest Area"));
+
+        return query;
     }
 
     [HttpGet]

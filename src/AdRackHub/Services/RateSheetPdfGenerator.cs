@@ -17,6 +17,7 @@ public sealed class RateSheetRow
     public int Racks { get; init; }
     public decimal AnnualRate { get; init; }
     public decimal ShortTermRate { get; init; }
+    public decimal? DoublePocketRate { get; init; }
 }
 
 public sealed class RateSheetModel
@@ -29,6 +30,7 @@ public sealed class RateSheetModel
     public float CountColumnWidth { get; init; } = 58;
     public string PrimaryRateHeader { get; init; } = "Annual / mo*";
     public bool ShowShortTermRate { get; init; } = true;
+    public bool ShowDoublePocket { get; init; }
     public string MapTitle { get; init; } = "ROUTE MAP";
     public string MapPath { get; init; } = string.Empty;
     public bool MapOnFirstPage { get; init; }
@@ -73,14 +75,14 @@ public class RateSheetPdfGenerator
 
     private static readonly string[] HotelNotes =
     {
-        "* 5% discount if paid annually. Suggested prices only for new customers or a current customer adding a route. Customers may have been in the service for many years and may be paying lower rates. Prices may differ because of multiple routes contracted by the customer, the number of available pockets in the route, and seasonal rates.",
+        "* 5% discount if paid annually. A double pocket is the single rate plus two-thirds of that rate, rounded to the nearest dollar. Suggested prices only for new customers or a current customer adding a route. Customers may have been in the service for many years and may be paying lower rates. Prices may differ because of multiple routes contracted by the customer and seasonal rates.",
         "** Number of racks in a route is subject to change."
     };
 
     private static readonly string[] RestAreaNotes =
     {
-        $"* Monthly rate per location. {Money(RestAreaMonthlyRate(1))} for 1–3 locations, {Money(RestAreaMonthlyRate(4))} for 4–5 locations, and {Money(RestAreaMonthlyRate(6))} for 6 or more. Suggested price for new customers or a current customer adding the route. Customers may have been in the service for many years and may be paying lower rates.",
-        $"Number of locations is subject to change. A double pocket increases the rate to {Money(IncreasedQuote(55m))}–{Money(IncreasedQuote(65m))} per pocket, depending on how many locations.",
+        $"* Monthly rate per location. {Money(RestAreaMonthlyRate(1))} for 1–3 locations, {Money(RestAreaMonthlyRate(4))} for 4–5 locations, and {Money(RestAreaMonthlyRate(6))} for 6 or more. A double pocket is the single rate plus two-thirds of that rate, rounded to the nearest dollar, for each pocket. Suggested price for new customers or a current customer adding the route. Customers may have been in the service for many years and may be paying lower rates.",
+        "Number of locations is subject to change.",
         "Kentucky rest-area distribution is contingent upon Ad-Rack maintaining authorization from the Commonwealth of Kentucky. If that authorization ends, Ad-Rack may provide substitute distribution, a credit, or a prorated refund for services not provided."
     };
 
@@ -134,13 +136,15 @@ public class RateSheetPdfGenerator
             var racks = stops.Count > 0 ? stops.Count : spec.FallbackRacks;
             var loadedMonthly = route == null ? 0m : SubscribedMonths.DefaultRatePerMonth(route);
             var shortBase = loadedMonthly > 0 ? loadedMonthly : spec.ShortTermRate;
+            var rate = AnnualBillingHelper.IncreasedMonthlyRate(shortBase, IncreasePercent);
             rows.Add(new RateSheetRow
             {
                 Name = spec.Name,
                 Detail = spec.Detail,
                 Racks = racks,
-                AnnualRate = AnnualBillingHelper.IncreasedMonthlyRate(shortBase, IncreasePercent),
-                ShortTermRate = 0
+                AnnualRate = rate,
+                ShortTermRate = 0,
+                DoublePocketRate = DoublePocketRate(rate)
             });
 
             if (spec.Key is "I-75" or "I-65 & 24" && stops.Count > 0)
@@ -160,6 +164,7 @@ public class RateSheetPdfGenerator
             CountColumnWidth = 58,
             PrimaryRateHeader = "Rate*",
             ShowShortTermRate = false,
+            ShowDoublePocket = true,
             MapTitle = "ROUTE MAP",
             MapPath = _mapPath,
             Rows = rows,
@@ -176,7 +181,7 @@ public class RateSheetPdfGenerator
             .Where(route => route.Status == RouteStatus.Active)
             .ToListAsync(cancellationToken);
 
-        var stops = new List<(int Number, int Step, string Name, decimal Price)>();
+        var stops = new List<(int Number, int Step, string Name, decimal Price, decimal DoublePocket)>();
         foreach (var spec in RestAreaSchedule)
         {
             var route = routes.FirstOrDefault(candidate =>
@@ -188,13 +193,15 @@ public class RateSheetPdfGenerator
                 continue;
 
             var perStop = RestAreaMonthlyRate(routeStops.Count);
+            var doublePocket = DoublePocketRate(perStop);
             foreach (var stop in routeStops)
             {
                 stops.Add((
                     LocationNumber(stop.StopName) ?? int.MaxValue,
                     stop.StepNumber ?? int.MaxValue,
                     stop.StopName.Trim(),
-                    perStop));
+                    perStop,
+                    doublePocket));
             }
         }
 
@@ -207,7 +214,8 @@ public class RateSheetPdfGenerator
                 Name = stop.Name,
                 Racks = 1,
                 AnnualRate = stop.Price,
-                ShortTermRate = 0
+                ShortTermRate = 0,
+                DoublePocketRate = stop.DoublePocket
             })
             .ToList();
 
@@ -219,6 +227,7 @@ public class RateSheetPdfGenerator
             ShowCount = false,
             PrimaryRateHeader = "Per stop*",
             ShowShortTermRate = false,
+            ShowDoublePocket = true,
             MapTitle = "REST AREA MAP",
             MapPath = _restAreaMapPath,
             Rows = rows,
@@ -321,6 +330,8 @@ public class RateSheetPdfGenerator
                 if (model.ShowCount)
                     columns.ConstantColumn(model.CountColumnWidth);
                 columns.ConstantColumn(88);
+                if (model.ShowDoublePocket)
+                    columns.ConstantColumn(92);
                 if (model.ShowShortTermRate)
                     columns.ConstantColumn(88);
             });
@@ -331,6 +342,8 @@ public class RateSheetPdfGenerator
                 if (model.ShowCount)
                     HeaderCell(header, model.CountHeader, alignRight: false, center: true);
                 HeaderCell(header, model.PrimaryRateHeader, alignRight: true);
+                if (model.ShowDoublePocket)
+                    HeaderCell(header, "Double pocket*", alignRight: true);
                 if (model.ShowShortTermRate)
                     HeaderCell(header, "4-6 mo*", alignRight: true);
             });
@@ -351,6 +364,11 @@ public class RateSheetPdfGenerator
                 }
                 table.Cell().BorderBottom(1).BorderColor(Line).PaddingVertical(5).PaddingHorizontal(8)
                     .AlignMiddle().Text(Money(row.AnnualRate)).AlignRight();
+                if (model.ShowDoublePocket)
+                {
+                    table.Cell().BorderBottom(1).BorderColor(Line).PaddingVertical(5).PaddingHorizontal(8)
+                        .AlignMiddle().Text(row.DoublePocketRate is decimal pocket ? Money(pocket) : "—").AlignRight();
+                }
                 if (model.ShowShortTermRate)
                 {
                     table.Cell().BorderBottom(1).BorderColor(Line).PaddingVertical(5).PaddingHorizontal(8)
@@ -503,6 +521,9 @@ public class RateSheetPdfGenerator
         var quote = locations <= 3 ? 40m : locations <= 5 ? 35m : 30m;
         return IncreasedQuote(quote);
     }
+
+    private static decimal DoublePocketRate(decimal singleRate) =>
+        Math.Round(singleRate * 5m / 3m, 0, MidpointRounding.AwayFromZero);
 
     private static string Money(decimal amount) => amount.ToString("C0", Us);
 

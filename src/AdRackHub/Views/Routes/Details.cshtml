@@ -75,7 +75,13 @@
     </div>
 </div>
 
-<h3 class="h5 mt-2">Stops</h3>
+<div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mt-2">
+    <h3 class="h5 mb-0">Stops</h3>
+    @if (Model.Stops.Any())
+    {
+        <a asp-action="ExportStops" asp-route-id="@Model.Id" class="btn btn-sm btn-outline-primary">Export spreadsheet</a>
+    }
+</div>
 @if (Model.Stops.Any())
 {
     <table class="table table-sm table-hover">

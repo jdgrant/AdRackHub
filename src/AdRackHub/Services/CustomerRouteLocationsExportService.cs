@@ -23,13 +23,25 @@ public static class CustomerRouteLocationsExportService
         var name = string.IsNullOrWhiteSpace(customer.CustomerName)
             ? $"customer-{customer.Id}"
             : customer.CustomerName.Trim();
+        var safe = SanitizeFileName(name, $"customer-{customer.Id}");
+        return $"{safe} route locations.xlsx";
+    }
+
+    public const string AllRoutesFileName = "route stops.xlsx";
+
+    public static string RouteFileName(string routeName)
+    {
+        var safe = SanitizeFileName(string.IsNullOrWhiteSpace(routeName) ? "route" : routeName.Trim(), "route");
+        return $"{safe} stops.xlsx";
+    }
+
+    private static string SanitizeFileName(string name, string fallback)
+    {
         var invalid = Path.GetInvalidFileNameChars()
             .Concat(['/', '\\', ':', '*', '?', '"', '<', '>', '|'])
             .ToHashSet();
         var safe = new string(name.Select(ch => invalid.Contains(ch) ? '-' : ch).ToArray()).Trim();
-        if (string.IsNullOrWhiteSpace(safe))
-            safe = $"customer-{customer.Id}";
-        return $"{safe} route locations.xlsx";
+        return string.IsNullOrWhiteSpace(safe) ? fallback : safe;
     }
 
     public static void Write(Stream outputStream, IReadOnlyList<ContractedRouteOutline> outlines)
