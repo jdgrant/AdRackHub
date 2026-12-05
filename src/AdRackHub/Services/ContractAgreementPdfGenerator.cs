@@ -77,8 +77,58 @@ public class ContractAgreementPdfGenerator
             EmbedContract = contract.EmbedContract,
             EmbeddedContract = contract.EmbeddedContract,
             RestAreaLines = lines.Where(l => l.Product == RouteProduct.RestArea).ToList(),
-            ExitLines = lines.Where(l => l.Product == RouteProduct.Exits).ToList()
+            ExitLines = lines.Where(l => l.Product == RouteProduct.Exits).ToList(),
+            ServiceMonthNote = ServiceMonthNote(contract.ServiceMonthMask)
         };
+    }
+
+    /// <summary>
+    /// Beginning and end month when the contract does not cover every month.
+    /// A full year, or a mask with no months, returns null.
+    /// </summary>
+    public static string? ServiceMonthNote(int mask)
+    {
+        var months = SubscribedMonths.GetMonths(mask).ToList();
+        if (months.Count is 0 or 12)
+            return null;
+
+        var ranges = new List<string>();
+        var start = months[0];
+        var previous = months[0];
+        for (var index = 1; index < months.Count; index++)
+        {
+            if (months[index] == previous + 1)
+            {
+                previous = months[index];
+                continue;
+            }
+
+            ranges.Add(FormatMonthSpan(start, previous));
+            start = previous = months[index];
+        }
+
+        ranges.Add(FormatMonthSpan(start, previous));
+        return "Service months: " + JoinPhrases(ranges) + ".";
+    }
+
+    private static string FormatMonthSpan(int start, int end)
+    {
+        var startName = MonthName(start);
+        if (start == end)
+            return startName;
+        return startName + " through " + MonthName(end);
+    }
+
+    private static string MonthName(int month) =>
+        new DateOnly(2000, month, 1).ToString("MMMM", Us);
+
+    private static string JoinPhrases(IReadOnlyList<string> phrases)
+    {
+        if (phrases.Count == 1)
+            return phrases[0];
+        if (phrases.Count == 2)
+            return phrases[0] + " and " + phrases[1];
+        return string.Join(", ", phrases.Take(phrases.Count - 1)) + ", and " + phrases[^1];
     }
 
     private void ComposePage(PageDescriptor page, ContractAgreementPdfModel model)
@@ -109,6 +159,15 @@ public class ContractAgreementPdfGenerator
                     due.ConstantItem(78).Text(model.AmountDue.ToString("C", Us)).Bold().AlignRight();
                 });
             });
+            if (!string.IsNullOrWhiteSpace(model.ServiceMonthNote))
+            {
+                col.Item().PaddingTop(16).Column(notes =>
+                {
+                    notes.Spacing(4);
+                    notes.Item().Text("Notes").FontSize(9).Bold();
+                    notes.Item().Text(model.ServiceMonthNote).FontSize(10);
+                });
+            }
             if (model.UseEmbeddedTerms)
             {
                 col.Item().PaddingTop(28).Element(sig => DrawSignatures(sig, model));
@@ -605,6 +664,7 @@ public sealed class ContractAgreementPdfModel
         Array.Empty<ContractAgreementRouteLine>();
     public IReadOnlyList<ContractAgreementRouteLine> ExitLines { get; init; } =
         Array.Empty<ContractAgreementRouteLine>();
+    public string? ServiceMonthNote { get; init; }
     public bool IncludeRestArea => RestAreaLines.Any(l => l.Selected);
     public bool IncludeExits => ExitLines.Any(l => l.Selected);
 }
