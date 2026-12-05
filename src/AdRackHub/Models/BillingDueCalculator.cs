@@ -202,24 +202,24 @@ public static class BillingDueCalculator
         endDate?.ToString("MMM d, yyyy") ?? "Never";
 
     /// <summary>
-    /// Renewal term for a duplicated contract. Same months one year later.
-    /// An expired contract starts on the first of the current month and ends
-    /// in its old end month next calendar year.
+    /// Renewal term for a duplicated contract. The start date and the end date
+    /// each move forward one year. When that would put the start after the end,
+    /// the start keeps its month and day in the new end's year.
     /// </summary>
-    public static (DateOnly? Start, DateOnly? End) NextDuplicateTerm(DateOnly? start, DateOnly? end, DateOnly today)
+    public static (DateOnly? Start, DateOnly? End) NextDuplicateTerm(DateOnly? contractStart, DateOnly? contractEnd)
     {
-        var expired = end.HasValue && end.Value < today;
-        if (expired)
+        var newEnd = contractEnd.HasValue ? AddYear(contractEnd.Value) : (DateOnly?)null;
+        var newStart = contractStart.HasValue ? AddYear(contractStart.Value) : (DateOnly?)null;
+        if (newStart is DateOnly start && newEnd is DateOnly end && start > end)
         {
-            return (
-                new DateOnly(today.Year, today.Month, 1),
-                SameDayInYear(end!.Value, today.Year + 1));
+            var inEndYear = SameDayInYear(start, end.Year);
+            newStart = inEndYear <= end ? inEndYear : SameDayInYear(start, end.Year - 1);
         }
 
-        return (
-            start.HasValue ? SameDayInYear(start.Value, start.Value.Year + 1) : null,
-            end.HasValue ? SameDayInYear(end.Value, end.Value.Year + 1) : null);
+        return (newStart, newEnd);
     }
+
+    private static DateOnly AddYear(DateOnly date) => SameDayInYear(date, date.Year + 1);
 
     private static DateOnly SameDayInYear(DateOnly date, int year)
     {

@@ -125,9 +125,8 @@ public class CustomerContractsController : Controller
             return NotFound();
 
         var duplicateTerm = BillingDueCalculator.NextDuplicateTerm(
-            source.ContractStartDate ?? source.NextBillDate,
-            source.ContractEndDate,
-            DateOnly.FromDateTime(DateTime.Today));
+            source.ContractStartDate,
+            source.ContractEndDate);
         var copy = new CustomerContract
         {
             CustomerId = source.CustomerId,
@@ -757,9 +756,8 @@ public class CustomerContractsController : Controller
             .ToList();
 
         var term = BillingDueCalculator.NextDuplicateTerm(
-            source.ContractStartDate ?? source.NextBillDate,
-            source.ContractEndDate,
-            DateOnly.FromDateTime(DateTime.Today));
+            source.ContractStartDate,
+            source.ContractEndDate);
         return new DuplicateDraft(source, routes, term.Start, term.End);
     }
 
