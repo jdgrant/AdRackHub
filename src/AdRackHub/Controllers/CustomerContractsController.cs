@@ -127,30 +127,16 @@ public class CustomerContractsController : Controller
         var duplicateTerm = BillingDueCalculator.NextDuplicateTerm(
             source.ContractStartDate,
             source.ContractEndDate);
-        var copy = new CustomerContract
+        var copy = ContractDuplicator.Copy(
+            source,
+            await SuggestUniqueCopiedNameAsync(source.CustomerId, source.ContractName),
+            duplicateTerm.Start,
+            duplicateTerm.End);
+        copy.ContractRoutes = source.ContractRoutes.Select(cr => new CustomerContractRoute
         {
-            CustomerId = source.CustomerId,
-            ContractName = await SuggestUniqueCopiedNameAsync(source.CustomerId, source.ContractName),
-            Term = source.Term,
-            BillingMonthCount = source.BillingMonthCount,
-            ServiceMonthMask = source.ServiceMonthMask,
-            AdvertisingSpaces = source.AdvertisingSpaces > 0 ? source.AdvertisingSpaces : 1,
-            IsProposal = source.IsProposal,
-            Notes = source.Notes,
-            InvoiceNotes = source.InvoiceNotes,
-            DriversNotes = source.DriversNotes,
-            EmbedContract = source.EmbedContract,
-            EmbeddedContract = source.EmbeddedContract,
-            ContractStartDate = duplicateTerm.Start,
-            ContractEndDate = duplicateTerm.End,
-            BillingAnchorMonth = duplicateTerm.Start?.Month ?? source.BillingAnchorMonth,
-            NextBillDate = null,
-            ContractRoutes = source.ContractRoutes.Select(cr => new CustomerContractRoute
-            {
-                RouteId = cr.RouteId,
-                BillingAmount = cr.BillingAmount
-            }).ToList()
-        };
+            RouteId = cr.RouteId,
+            BillingAmount = cr.BillingAmount
+        }).ToList();
 
         await PrefillEmbeddedContractAsync(copy);
         var vm = await BuildEditViewModelAsync(copy);
@@ -169,12 +155,15 @@ public class CustomerContractsController : Controller
 
         var names = await ContractNamesAsync(draft.Source.CustomerId);
         var sourceName = draft.Source.ContractName.Trim();
+        var advancedName = ContractDuplicator.AdvanceNameYear(sourceName);
         return Json(new
         {
             contractName = sourceName,
-            proposalName = UniqueSuffixedName(names, sourceName, "proposal"),
-            copyName = UniqueSuffixedName(names, sourceName, "copy"),
-            nameTaken = names.Any(name => string.Equals(name.Trim(), sourceName, StringComparison.OrdinalIgnoreCase)),
+            advancedName,
+            proposalName = UniqueSuffixedName(names, advancedName, "proposal"),
+            copyName = UniqueSuffixedName(names, advancedName, "copy"),
+            nameTaken = names.Any(name => string.Equals(name.Trim(), advancedName, StringComparison.OrdinalIgnoreCase)),
+            isProposal = draft.Source.IsProposal,
             startDate = draft.TermStart?.ToString("yyyy-MM-dd"),
             endDate = draft.TermEnd?.ToString("yyyy-MM-dd"),
             startLabel = draft.TermStart?.ToString("MMMM d, yyyy"),
@@ -199,15 +188,18 @@ public class CustomerContractsController : Controller
         var source = draft.Source;
         var names = await ContractNamesAsync(source.CustomerId);
         var sourceName = source.ContractName.Trim();
-        var requested = string.IsNullOrWhiteSpace(contractName) ? sourceName : contractName.Trim();
+        var advancedName = ContractDuplicator.AdvanceNameYear(sourceName);
+        var requested = string.IsNullOrWhiteSpace(contractName) ? advancedName : contractName.Trim();
+        if (string.Equals(requested, sourceName, StringComparison.OrdinalIgnoreCase))
+            requested = advancedName;
         if (requested.Length > 200)
             requested = requested[..200];
 
         var taken = names.Any(name => string.Equals(name.Trim(), requested, StringComparison.OrdinalIgnoreCase));
         if (taken)
         {
-            if (string.Equals(requested, sourceName, StringComparison.OrdinalIgnoreCase))
-                requested = UniqueSuffixedName(names, sourceName, isProposal ? "proposal" : "copy");
+            if (string.Equals(requested, advancedName, StringComparison.OrdinalIgnoreCase))
+                requested = UniqueSuffixedName(names, advancedName, isProposal ? "proposal" : "copy");
             else
             {
                 TempData["Error"] = DuplicateContractNameMessage(requested);
@@ -215,25 +207,13 @@ public class CustomerContractsController : Controller
             }
         }
 
-        var copy = new CustomerContract
-        {
-            CustomerId = source.CustomerId,
-            ContractName = requested,
-            Term = source.Term,
-            BillingMonthCount = source.BillingMonthCount,
-            ServiceMonthMask = source.ServiceMonthMask,
-            AdvertisingSpaces = source.AdvertisingSpaces > 0 ? source.AdvertisingSpaces : 1,
-            IsProposal = isProposal,
-            Notes = source.Notes,
-            InvoiceNotes = source.InvoiceNotes,
-            DriversNotes = source.DriversNotes,
-            EmbedContract = source.EmbedContract,
-            EmbeddedContract = source.EmbeddedContract,
-            ContractStartDate = draft.TermStart,
-            ContractEndDate = draft.TermEnd,
-            BillingAnchorMonth = draft.TermStart?.Month ?? source.BillingAnchorMonth,
-            NextBillDate = null
-        };
+        if (requested.Length > 200)
+            requested = requested[..200];
+
+        var copy = ContractDuplicator.Copy(source, requested, draft.TermStart, draft.TermEnd);
+        copy.IsProposal = isProposal;
+        if (isProposal)
+            copy.NextBillDate = null;
         _context.CustomerContracts.Add(copy);
         await _context.SaveChangesAsync();
 
@@ -675,7 +655,9 @@ public class CustomerContractsController : Controller
     private async Task<string> SuggestUniqueCopiedNameAsync(int customerId, string sourceName)
     {
         var names = await ContractNamesAsync(customerId);
-        return UniqueSuffixedName(names, sourceName, "copy");
+        var advanced = ContractDuplicator.AdvanceNameYear(sourceName);
+        var taken = names.Any(name => string.Equals(name.Trim(), advanced, StringComparison.OrdinalIgnoreCase));
+        return taken ? UniqueSuffixedName(names, advanced, "copy") : advanced;
     }
 
     private async Task<List<string>> ContractNamesAsync(int customerId) =>

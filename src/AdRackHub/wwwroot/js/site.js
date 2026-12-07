@@ -141,11 +141,19 @@
 
     function suggestedName() {
         if (!preview) return '';
+        if (!preview.nameTaken) return preview.advancedName || preview.contractName;
         return proposalInput.checked ? preview.proposalName : preview.copyName;
     }
 
     function syncNameNote() {
-        if (!preview || !preview.nameTaken || nameEdited || nameInput.value.trim() !== preview.contractName) {
+        if (!preview || !preview.nameTaken || nameEdited) {
+            nameNote.classList.add('d-none');
+            nameNote.textContent = '';
+            return;
+        }
+        var current = nameInput.value.trim();
+        var advanced = preview.advancedName || preview.contractName;
+        if (current !== advanced && current !== preview.contractName) {
             nameNote.classList.add('d-none');
             nameNote.textContent = '';
             return;
@@ -169,7 +177,7 @@
 
     function renderPreview() {
         titleEl.textContent = preview.contractName;
-        if (!nameEdited) nameInput.value = preview.contractName;
+        if (!nameEdited) nameInput.value = suggestedName();
         const begins = preview.startLabel ? 'Begins ' + preview.startLabel + '.' : 'No beginning date.';
         const ends = preview.endLabel ? ' Ends ' + preview.endLabel + '.' : ' Does not end.';
         termEl.textContent = begins + ends;
@@ -208,7 +216,8 @@
         nameEdited = false;
         idInput.value = contractId;
         percentInput.value = '0';
-        proposalInput.checked = true;
+        proposalInput.checked = false;
+        proposalInput.disabled = true;
         nameInput.value = '';
         termEl.textContent = '';
         nameNote.classList.add('d-none');
@@ -220,6 +229,8 @@
             const response = await fetch('/CustomerContracts/DuplicatePreview/' + contractId, { headers: { 'Accept': 'application/json' } });
             if (!response.ok) throw new Error('Could not load this contract.');
             preview = await response.json();
+            proposalInput.checked = !!preview.isProposal;
+            proposalInput.disabled = false;
             submitButton.disabled = false;
             renderPreview();
         } catch (error) {
@@ -236,6 +247,7 @@
     percentInput.addEventListener('input', renderPrices);
     proposalInput.addEventListener('change', function () {
         submitButton.textContent = proposalInput.checked ? 'Create proposal' : 'Create contract';
+        if (!nameEdited) nameInput.value = suggestedName();
         syncNameNote();
     });
     nameInput.addEventListener('input', function () {

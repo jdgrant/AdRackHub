@@ -40,6 +40,14 @@ public class OutstandingInvoicesPageViewModel
         (12, "12+ weeks")
     ];
 
+    public static IReadOnlyList<(string? Age, string Label)> AgeFilters { get; } =
+    [
+        (null, "All ages"),
+        (AgeUnder30, "Under 30 days"),
+        (Age30To60, "30–60 days"),
+        (AgeOver60, "Over 60 days")
+    ];
+
     public static OutstandingAgingBucket Bucket(IEnumerable<OutstandingInvoiceRow> rows, Func<int, bool> match) =>
         From(rows.Where(r => match(r.DaysLate)));
 

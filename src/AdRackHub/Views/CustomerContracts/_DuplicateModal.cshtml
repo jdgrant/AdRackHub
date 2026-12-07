@@ -1,7 +1,7 @@
 <div class="modal fade" id="duplicateContractModal" tabindex="-1" aria-labelledby="duplicateContractTitle" aria-hidden="true">
     <div class="modal-dialog modal-lg modal-dialog-scrollable">
         <div class="modal-content">
-            <form asp-controller="CustomerContracts" asp-action="CreateDuplicate" method="post" id="duplicateContractForm">
+            <form asp-controller="CustomerContracts" asp-action="CreateDuplicate" method="post" id="duplicateContractForm" class="d-flex flex-column overflow-hidden">
                 @Html.AntiForgeryToken()
                 <input type="hidden" name="id" id="duplicateContractId" />
                 <div class="modal-header">
@@ -15,9 +15,9 @@
                         <div class="form-text">0 keeps the monthly price. Any other percent changes it and rounds each monthly fee to the nearest dollar.</div>
                     </div>
                     <div class="form-check mb-3">
-                        <input class="form-check-input" type="checkbox" name="isProposal" value="true" id="duplicateIsProposal" checked />
+                        <input class="form-check-input" type="checkbox" name="isProposal" value="true" id="duplicateIsProposal" />
                         <label class="form-check-label" for="duplicateIsProposal">This is a proposal</label>
-                        <div class="form-text">Prints as a proposal and stays off billing.</div>
+                        <div class="form-text">Turn this on to copy it as a proposal, which stays off billing. Turn it off to copy it as a contract and keep the original next bill date. The beginning date, the end date, and a year in the name each move forward one year.</div>
                     </div>
                     <div class="mb-3">
                         <label class="form-label" for="duplicateContractName">Contract name</label>

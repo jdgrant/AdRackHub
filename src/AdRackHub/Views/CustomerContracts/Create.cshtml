@@ -7,7 +7,7 @@
 <h1 class="h2 mb-4">@(ViewBag.DuplicatedFrom == null ? "Add Contract" : "Duplicate Contract") — @ViewBag.CustomerName</h1>
 @if (ViewBag.DuplicatedFrom is string duplicatedFrom)
 {
-    <p class="text-muted">Copy of <strong>@duplicatedFrom</strong>. The start date and the end date are each one year later.</p>
+    <p class="text-muted">Copy of <strong>@duplicatedFrom</strong>. The start date, the end date, and a year in the name are each one year later.</p>
 }
 <form asp-controller="CustomerContracts" asp-action="Create" asp-route-customerId="@customerId" method="post">
     <input type="hidden" name="customerId" value="@customerId" />

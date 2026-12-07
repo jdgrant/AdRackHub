@@ -184,6 +184,52 @@ public class BillingController : Controller
         return View(model);
     }
 
+    [HttpPost]
+    [ValidateAntiForgeryToken]
+    [RequestFormLimits(ValueCountLimit = 4096)]
+    public async Task<IActionResult> PrintOutstandingPdfs(List<int>? invoiceIds, string? search, int? weeks, string? age)
+    {
+        var ids = (invoiceIds ?? new List<int>()).Where(id => id > 0).Distinct().ToList();
+        if (ids.Count == 0)
+        {
+            TempData["Error"] = "Select at least one invoice.";
+            return RedirectToAction(nameof(Outstanding), new { search, weeks, age });
+        }
+
+        var asOf = DateOnly.FromDateTime(DateTime.Today);
+        var selected = (await _billingService.GetUnreceivedInvoicesAsync())
+            .Where(invoice => ids.Contains(invoice.Id))
+            .OrderByDescending(invoice => DaysLate(invoice, asOf))
+            .ThenBy(invoice => invoice.Customer.CustomerName)
+            .ThenByDescending(invoice => invoice.Id)
+            .ToList();
+        if (selected.Count == 0)
+        {
+            TempData["Error"] = "Those invoices are no longer outstanding.";
+            return RedirectToAction(nameof(Outstanding), new { search, weeks, age });
+        }
+
+        var files = await CollectOutstandingInvoicePdfsAsync(selected);
+        if (files.Count == 0)
+        {
+            TempData["Error"] = "None of the selected invoices have a saved PDF yet.";
+            return RedirectToAction(nameof(Outstanding), new { search, weeks, age });
+        }
+
+        byte[] bytes;
+        try
+        {
+            bytes = _invoicePdfs.Merge(files.Select(file => file.Path).ToList());
+        }
+        catch (Exception ex)
+        {
+            TempData["Error"] = $"Could not combine invoice PDFs: {ex.Message}";
+            return RedirectToAction(nameof(Outstanding), new { search, weeks, age });
+        }
+
+        return File(bytes, "application/pdf", PastDuePdfFileName(age));
+    }
+
     public async Task<IActionResult> Remind(int invoiceId, string? search, int? weeks, string? age, CancellationToken cancellationToken)
     {
         var invoice = await _reminderTemplates.FindOutstandingAsync(invoiceId, cancellationToken);
@@ -1011,6 +1057,56 @@ public class BillingController : Controller
 
         return RedirectToAction(nameof(Index), new { year, month });
     }
+
+    private async Task<List<(string Path, string EntryName)>> CollectOutstandingInvoicePdfsAsync(
+        IReadOnlyList<BillingRunInvoice> invoices)
+    {
+        var files = new List<(string Path, string EntryName)>();
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var contractIds = invoices.SelectMany(invoice => invoice.Lines.Select(line => line.CustomerContractId)).Distinct().ToList();
+        var contracts = await _context.CustomerContracts
+            .AsNoTracking()
+            .Where(contract => contractIds.Contains(contract.Id))
+            .Select(contract => new { contract.Id, contract.WaveInvoicePdfPath, contract.WaveInvoiceNumber })
+            .ToListAsync();
+        var byId = contracts.ToDictionary(contract => contract.Id);
+
+        foreach (var invoice in invoices)
+        {
+            var added = false;
+            foreach (var line in invoice.Lines)
+            {
+                if (!byId.TryGetValue(line.CustomerContractId, out var contract))
+                    continue;
+                added |= TryAddPdf(
+                    files,
+                    seen,
+                    contract.WaveInvoicePdfPath,
+                    contract.WaveInvoiceNumber ?? invoice.WaveInvoiceNumber,
+                    contract.Id,
+                    invoice.Customer.CustomerName);
+            }
+
+            if (!added)
+                TryAddPdf(files, seen, null, invoice.WaveInvoiceNumber, invoice.Id, invoice.Customer.CustomerName);
+        }
+
+        return files;
+    }
+
+    private static int DaysLate(BillingRunInvoice invoice, DateOnly asOf)
+    {
+        var invoiceDate = new DateOnly(invoice.BillingRun.Year, invoice.BillingRun.Month, 1);
+        return Math.Max(0, asOf.DayNumber - invoiceDate.DayNumber);
+    }
+
+    private static string PastDuePdfFileName(string? age) => age switch
+    {
+        OutstandingInvoicesPageViewModel.AgeUnder30 => "AdRack-past-due-under-30.pdf",
+        OutstandingInvoicesPageViewModel.Age30To60 => "AdRack-past-due-30-to-60.pdf",
+        OutstandingInvoicesPageViewModel.AgeOver60 => "AdRack-past-due-over-60.pdf",
+        _ => "AdRack-past-due-invoices.pdf"
+    };
 
     private async Task<HashSet<int>> OutstandingInvoicePdfIdsAsync(IReadOnlyList<BillingRunInvoice> invoices)
     {
