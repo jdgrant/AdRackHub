@@ -38,6 +38,12 @@ public class BillingRunInvoice
     /// <summary>Date payment/invoice was marked Received.</summary>
     public DateOnly? ReceivedDate { get; set; }
 
+    /// <summary>UTC time of the latest emailed invoice reminder.</summary>
+    public DateTime? ReminderSentAt { get; set; }
+
+    [StringLength(500)]
+    public string? ReminderSentTo { get; set; }
+
     public bool HasWaveInvoiceNumber => !string.IsNullOrWhiteSpace(WaveInvoiceNumber);
 
     public BillingRun BillingRun { get; set; } = null!;

@@ -71,16 +71,16 @@ public class MailgunInvoiceEmailService
         string message,
         byte[]? pdfBytes = null,
         string? pdfFileName = null,
+        IReadOnlyList<string>? ccEmails = null,
+        IReadOnlyList<string>? bccEmails = null,
         CancellationToken cancellationToken = default)
     {
         if (!_options.IsConfigured)
             return WaveSendResult.Failed("Mailgun is not configured.");
 
-        var emails = toEmails
-            .Where(email => !string.IsNullOrWhiteSpace(email))
-            .Select(email => email.Trim())
-            .Distinct(StringComparer.OrdinalIgnoreCase)
-            .ToList();
+        var emails = DistinctAddresses(toEmails);
+        var cc = DistinctAddresses(ccEmails, emails);
+        var bcc = DistinctAddresses(bccEmails, emails.Concat(cc));
         if (emails.Count == 0)
             return WaveSendResult.Failed("Enter at least one recipient.");
         if (string.IsNullOrWhiteSpace(subject) || string.IsNullOrWhiteSpace(message))
@@ -91,7 +91,32 @@ public class MailgunInvoiceEmailService
             ? "AdRack-invoice.pdf"
             : Path.GetFileName(pdfFileName);
         var logoBytes = await ReadLogoBytesAsync(cancellationToken);
-        return await DeliverAsync(emails, subject.Trim(), message, attachment, attachmentName, logoBytes, cancellationToken);
+        return await DeliverAsync(
+            emails,
+            subject.Trim(),
+            message,
+            attachment,
+            attachmentName,
+            logoBytes,
+            cancellationToken,
+            cc,
+            bcc);
+    }
+
+    private static List<string> DistinctAddresses(IEnumerable<string>? emails, IEnumerable<string>? alreadyUsed = null)
+    {
+        var seen = new HashSet<string>(alreadyUsed ?? [], StringComparer.OrdinalIgnoreCase);
+        var list = new List<string>();
+        foreach (var raw in emails ?? [])
+        {
+            if (string.IsNullOrWhiteSpace(raw))
+                continue;
+            var email = raw.Trim();
+            if (seen.Add(email))
+                list.Add(email);
+        }
+
+        return list;
     }
 
     private async Task<WaveSendResult> DeliverAsync(
@@ -101,9 +126,11 @@ public class MailgunInvoiceEmailService
         byte[]? pdfBytes,
         string attachmentName,
         byte[]? logoBytes,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        IReadOnlyList<string>? ccEmails = null,
+        IReadOnlyList<string>? bccEmails = null)
     {
-        var smtp = await SendViaSmtpAsync(emails, subject, message, pdfBytes, attachmentName, logoBytes, cancellationToken);
+        var smtp = await SendViaSmtpAsync(emails, subject, message, pdfBytes, attachmentName, logoBytes, cancellationToken, ccEmails, bccEmails);
         if (smtp.Success)
             return smtp;
 
@@ -117,7 +144,9 @@ public class MailgunInvoiceEmailService
             pdfBytes,
             attachmentName,
             logoBytes,
-            cancellationToken);
+            cancellationToken,
+            ccEmails,
+            bccEmails);
         if (http.Success)
             return http;
 
@@ -133,7 +162,9 @@ public class MailgunInvoiceEmailService
                 pdfBytes,
                 attachmentName,
                 logoBytes,
-                cancellationToken);
+                cancellationToken,
+                ccEmails,
+                bccEmails);
             if (http.Success)
                 return http;
         }
@@ -150,7 +181,9 @@ public class MailgunInvoiceEmailService
                 pdfBytes,
                 attachmentName,
                 logoBytes,
-                cancellationToken);
+                cancellationToken,
+                ccEmails,
+                bccEmails);
             if (http.Success)
                 return http;
         }
@@ -165,7 +198,9 @@ public class MailgunInvoiceEmailService
         byte[]? pdfBytes,
         string attachmentName,
         byte[]? logoBytes,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        IReadOnlyList<string>? ccEmails = null,
+        IReadOnlyList<string>? bccEmails = null)
     {
         var host = string.IsNullOrWhiteSpace(_options.SmtpHost) ? "smtp.mailgun.org" : _options.SmtpHost.Trim();
         var user = string.IsNullOrWhiteSpace(_options.SmtpUser) ? FromAddress() : _options.SmtpUser.Trim();
@@ -173,7 +208,7 @@ public class MailgunInvoiceEmailService
         foreach (var port in SmtpPortsToTry())
         {
             last = await SendViaSmtpPortAsync(
-                host, port, user, emails, subject, message, pdfBytes, attachmentName, logoBytes, cancellationToken);
+                host, port, user, emails, subject, message, pdfBytes, attachmentName, logoBytes, cancellationToken, ccEmails, bccEmails);
             if (last.Success || !IsSmtpConnectionFailure(last.ErrorMessage))
                 return last;
             _logger.LogWarning("Mailgun SMTP port {Port} was closed. Trying another port.", port);
@@ -203,7 +238,9 @@ public class MailgunInvoiceEmailService
         byte[]? pdfBytes,
         string attachmentName,
         byte[]? logoBytes,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        IReadOnlyList<string>? ccEmails = null,
+        IReadOnlyList<string>? bccEmails = null)
     {
         try
         {
@@ -218,6 +255,10 @@ public class MailgunInvoiceEmailService
             };
             foreach (var email in emails)
                 mail.To.Add(email);
+            foreach (var email in ccEmails ?? [])
+                mail.CC.Add(email);
+            foreach (var email in bccEmails ?? [])
+                mail.Bcc.Add(email);
 
             using var pdfStream = pdfBytes is { Length: > 0 } ? new MemoryStream(pdfBytes) : null;
             using var attachment = pdfStream == null ? null : new Attachment(pdfStream, attachmentName, "application/pdf");
@@ -288,7 +329,9 @@ public class MailgunInvoiceEmailService
         byte[]? pdfBytes,
         string attachmentName,
         byte[]? logoBytes,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        IReadOnlyList<string>? ccEmails = null,
+        IReadOnlyList<string>? bccEmails = null)
     {
         using var request = new HttpRequestMessage(HttpMethod.Post, MessagesUrl(baseUrl, domain));
         request.Headers.Authorization = new AuthenticationHeaderValue(
@@ -299,6 +342,10 @@ public class MailgunInvoiceEmailService
         content.Add(new StringContent(FromHeader()), "from");
         foreach (var email in emails)
             content.Add(new StringContent(email), "to");
+        foreach (var email in ccEmails ?? [])
+            content.Add(new StringContent(email), "cc");
+        foreach (var email in bccEmails ?? [])
+            content.Add(new StringContent(email), "bcc");
         content.Add(new StringContent(subject), "subject");
         content.Add(new StringContent(message), "text");
         content.Add(new StringContent(HtmlBody(message, logoBytes is { Length: > 0 })), "html");

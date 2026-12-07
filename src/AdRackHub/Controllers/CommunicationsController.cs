@@ -125,7 +125,7 @@ public class CommunicationsController : Controller
             rendered.Body,
             pdf.Bytes,
             pdf.FileName,
-            cancellationToken);
+            cancellationToken: cancellationToken);
         if (!sent.Success)
         {
             TempData["Error"] = sent.ErrorMessage ?? "The test email could not be sent.";

@@ -148,6 +148,13 @@ namespace AdRackHub.Data.Migrations
                     b.Property<DateOnly?>("ReceivedDate")
                         .HasColumnType("date");
 
+                    b.Property<DateTime?>("ReminderSentAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("ReminderSentTo")
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
                     b.Property<string>("Status")
                         .IsRequired()
                         .HasColumnType("nvarchar(max)");

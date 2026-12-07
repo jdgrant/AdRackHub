@@ -1,4 +1,5 @@
 using AdRackHub.Models;
+using AdRackHub.Services;
 
 namespace AdRackHub.ViewModels;
 
@@ -11,6 +12,7 @@ public class OutstandingInvoicesPageViewModel
     public string? Search { get; set; }
     public int? MinWeeksLate { get; set; }
     public string? Age { get; set; }
+    public string ReminderSubject { get; set; } = InvoiceReminderDefaults.Subject;
     public DateOnly AsOf { get; set; }
     public bool WaveConnected { get; set; }
     public bool WaveSessionExpired { get; set; }
@@ -86,6 +88,12 @@ public class OutstandingInvoiceRow
     public string ContractNames { get; init; } = string.Empty;
     public BillingRunInvoiceStatus Status { get; init; }
     public bool HasPdf { get; init; }
+    public DateTime? ReminderSentAt { get; init; }
+    public string? ReminderSentTo { get; init; }
+
+    public string? ReminderLabel => ReminderSentAt == null
+        ? null
+        : InvoiceReminderLog.SentLabel(ReminderSentAt.Value, ReminderSentTo);
 
     public string LateLabel =>
         DaysLate <= 0 ? "Current"

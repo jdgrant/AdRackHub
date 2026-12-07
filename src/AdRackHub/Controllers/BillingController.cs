@@ -133,7 +133,9 @@ public class BillingController : Controller
                     Amount = invoice.TotalAmount,
                     ContractNames = string.Join(", ", invoice.Lines.Select(l => l.ContractName).Distinct().OrderBy(n => n)),
                     Status = invoice.Status,
-                    HasPdf = pdfIds.Contains(invoice.Id)
+                    HasPdf = pdfIds.Contains(invoice.Id),
+                    ReminderSentAt = invoice.ReminderSentAt,
+                    ReminderSentTo = invoice.ReminderSentTo
                 };
             })
             .OrderByDescending(r => r.DaysLate)
@@ -148,7 +150,8 @@ public class BillingController : Controller
             Age = selectedAge,
             AsOf = asOf,
             WaveConnected = _waveSession.IsReady && !_waveSession.NeedsBusinessReset,
-            WaveSessionExpired = _waveSession.NeedsBusinessReset
+            WaveSessionExpired = _waveSession.NeedsBusinessReset,
+            ReminderSubject = (await _reminderTemplates.GetCurrentAsync()).Subject
         };
 
         if (!string.IsNullOrWhiteSpace(model.Search))
@@ -196,13 +199,7 @@ public class BillingController : Controller
             return RedirectToAction(nameof(Outstanding), new { search, weeks, age });
         }
 
-        var asOf = DateOnly.FromDateTime(DateTime.Today);
-        var selected = (await _billingService.GetUnreceivedInvoicesAsync())
-            .Where(invoice => ids.Contains(invoice.Id))
-            .OrderByDescending(invoice => DaysLate(invoice, asOf))
-            .ThenBy(invoice => invoice.Customer.CustomerName)
-            .ThenByDescending(invoice => invoice.Id)
-            .ToList();
+        var selected = await SelectedOutstandingAsync(ids);
         if (selected.Count == 0)
         {
             TempData["Error"] = "Those invoices are no longer outstanding.";
@@ -228,6 +225,111 @@ public class BillingController : Controller
         }
 
         return File(bytes, "application/pdf", PastDuePdfFileName(age));
+    }
+
+    [HttpPost]
+    [ValidateAntiForgeryToken]
+    [RequestFormLimits(ValueCountLimit = 4096)]
+    public async Task<IActionResult> EmailOutstandingReminders(
+        List<int>? invoiceIds,
+        string? search,
+        int? weeks,
+        string? age,
+        CancellationToken cancellationToken)
+    {
+        var ids = (invoiceIds ?? new List<int>()).Where(id => id > 0).Distinct().ToList();
+        if (ids.Count == 0)
+        {
+            TempData["Error"] = "Select at least one invoice.";
+            return RedirectToAction(nameof(Outstanding), new { search, weeks, age });
+        }
+
+        if (!_mailgunOptions.IsConfigured)
+        {
+            TempData["Error"] = "Mailgun is not configured.";
+            return RedirectToAction(nameof(Outstanding), new { search, weeks, age });
+        }
+
+        var selected = await SelectedOutstandingAsync(ids);
+        if (selected.Count == 0)
+        {
+            TempData["Error"] = "Those invoices are no longer outstanding.";
+            return RedirectToAction(nameof(Outstanding), new { search, weeks, age });
+        }
+
+        var template = await _reminderTemplates.GetCurrentAsync(cancellationToken);
+        var customerIds = selected.Select(invoice => invoice.CustomerId).Distinct().ToList();
+        var contacts = await _context.Contacts.AsNoTracking()
+            .Where(contact => customerIds.Contains(contact.CustomerId))
+            .ToListAsync(cancellationToken);
+        var contactsByCustomer = contacts.GroupBy(contact => contact.CustomerId)
+            .ToDictionary(group => group.Key, group => group.ToList());
+
+        var sent = 0;
+        var skipped = new List<string>();
+        var skippedNoPdf = new List<string>();
+        var failed = new List<string>();
+        foreach (var invoice in selected)
+        {
+            contactsByCustomer.TryGetValue(invoice.CustomerId, out var customerContacts);
+            var addresses = BillingContactHelper.ReminderAddresses(customerContacts ?? [], invoice.Customer.Email);
+            var name = invoice.Customer.CustomerName;
+            if (addresses.To.Count == 0)
+            {
+                skipped.Add(name);
+                continue;
+            }
+
+            var data = InvoiceReminderMerge.FromInvoice(invoice);
+            var pdf = await InvoiceReminderPdf.TryReadAsync(_context, _invoicePdfs, invoice.Id, cancellationToken);
+            if (pdf.Bytes is not { Length: > 0 })
+            {
+                skippedNoPdf.Add(name);
+                continue;
+            }
+
+            var result = await _mailgun.SendReminderAsync(
+                addresses.To,
+                InvoiceReminderMerge.Apply(template.Subject, data),
+                InvoiceReminderMerge.Apply(template.Body, data),
+                pdf.Bytes,
+                pdf.FileName,
+                addresses.Cc,
+                [addresses.Bcc],
+                cancellationToken);
+            if (result.Success)
+            {
+                await LogReminderSentAsync(
+                    invoice,
+                    addresses.To,
+                    addresses.Cc,
+                    addresses.Bcc,
+                    pdf.FileName,
+                    InvoiceReminderMerge.Apply(template.Subject, data),
+                    cancellationToken);
+                sent++;
+            }
+            else
+                failed.Add($"{name}: {result.ErrorMessage ?? "The reminder could not be sent."}");
+        }
+
+        if (sent > 0)
+            TempData["Message"] = $"Sent {sent} reminder{(sent == 1 ? "" : "s")} with the invoice PDF attached. The Admin template was not changed.";
+        if (skipped.Count > 0 || skippedNoPdf.Count > 0 || failed.Count > 0)
+        {
+            var notes = new List<string>();
+            if (skipped.Count > 0)
+                notes.Add("No invoice email for " + string.Join(", ", skipped.Distinct().Take(8)) + ".");
+            if (skippedNoPdf.Count > 0)
+                notes.Add("No invoice PDF for " + string.Join(", ", skippedNoPdf.Distinct().Take(8)) + ".");
+            if (failed.Count > 0)
+                notes.Add(string.Join(" ", failed.Take(4)));
+            TempData["Error"] = string.Join(" ", notes);
+        }
+        else if (sent == 0)
+            TempData["Error"] = "No reminders were sent.";
+
+        return RedirectToAction(nameof(Outstanding), new { search, weeks, age });
     }
 
     public async Task<IActionResult> Remind(int invoiceId, string? search, int? weeks, string? age, CancellationToken cancellationToken)
@@ -291,12 +393,10 @@ public class BillingController : Controller
         var contacts = await _context.Contacts.AsNoTracking()
             .Where(contact => contact.CustomerId == invoice.CustomerId)
             .ToListAsync(cancellationToken);
-        var recipients = BillingContactHelper.InvoiceEmailRecipients(contacts)
-            .Select(contact => contact.Email!.Trim())
-            .ToList();
-        if (recipients.Count == 0 || !_mailgunOptions.IsConfigured)
+        var addresses = BillingContactHelper.ReminderAddresses(contacts, invoice.Customer.Email);
+        if (addresses.To.Count == 0 || !_mailgunOptions.IsConfigured)
         {
-            TempData["Error"] = recipients.Count == 0
+            TempData["Error"] = addresses.To.Count == 0
                 ? "No contact is marked to receive invoices."
                 : "Mailgun is not configured.";
             return RedirectToAction(nameof(Remind), new { invoiceId = invoice.Id, search = model.Search, weeks = model.Weeks, age = model.Age });
@@ -304,12 +404,20 @@ public class BillingController : Controller
 
         var data = InvoiceReminderMerge.FromInvoice(invoice);
         var pdf = await InvoiceReminderPdf.TryReadAsync(_context, _invoicePdfs, invoice.Id, cancellationToken);
+        if (pdf.Bytes is not { Length: > 0 })
+        {
+            TempData["Error"] = "No saved invoice PDF to attach.";
+            return RedirectToAction(nameof(Remind), new { invoiceId = invoice.Id, search = model.Search, weeks = model.Weeks, age = model.Age });
+        }
+
         var sent = await _mailgun.SendReminderAsync(
-            recipients,
+            addresses.To,
             InvoiceReminderMerge.Apply(model.Subject, data),
             InvoiceReminderMerge.Apply(model.Body, data),
             pdf.Bytes,
             pdf.FileName,
+            addresses.Cc,
+            [addresses.Bcc],
             cancellationToken);
         if (!sent.Success)
         {
@@ -317,8 +425,47 @@ public class BillingController : Controller
             return RedirectToAction(nameof(Remind), new { invoiceId = invoice.Id, search = model.Search, weeks = model.Weeks, age = model.Age });
         }
 
-        TempData["Message"] = $"Sent a reminder to {string.Join(", ", sent.Recipients)}. The Admin template was not changed.";
+        await LogReminderSentAsync(
+            invoice,
+            addresses.To,
+            addresses.Cc,
+            addresses.Bcc,
+            pdf.FileName,
+            InvoiceReminderMerge.Apply(model.Subject, data),
+            cancellationToken);
+        TempData["Message"] = $"Sent a reminder to {string.Join(", ", sent.Recipients)} with {pdf.FileName} attached. The Admin template was not changed.";
         return RedirectToAction(nameof(Outstanding), new { search = model.Search, weeks = model.Weeks, age = model.Age });
+    }
+
+    private async Task LogReminderSentAsync(
+        BillingRunInvoice invoice,
+        IReadOnlyList<string> to,
+        IReadOnlyList<string> cc,
+        string bcc,
+        string? pdfFileName,
+        string subject,
+        CancellationToken cancellationToken)
+    {
+        var tracked = await _context.BillingRunInvoices.FirstAsync(item => item.Id == invoice.Id, cancellationToken);
+        var sentAt = DateTime.UtcNow;
+        tracked.ReminderSentAt = sentAt;
+        tracked.ReminderSentTo = InvoiceReminderLog.RecipientSummary(to);
+        var contacts = await _context.Contacts.AsNoTracking()
+            .Where(contact => contact.CustomerId == invoice.CustomerId)
+            .ToListAsync(cancellationToken);
+        var actor = User.Identity?.Name?.Trim();
+        if (actor is { Length: > 100 })
+            actor = actor[..100];
+        _context.CustomerNotes.Add(new CustomerNote
+        {
+            CustomerId = invoice.CustomerId,
+            Kind = CustomerNoteKind.Note,
+            Status = CustomerNoteStatus.Done,
+            Body = InvoiceReminderLog.ActivityBody(subject, sentAt, InvoiceReminderLog.SentToLine(contacts, to), cc, bcc, pdfFileName),
+            CreatedAt = sentAt,
+            CreatedBy = string.IsNullOrWhiteSpace(actor) ? null : actor
+        });
+        await _context.SaveChangesAsync(cancellationToken);
     }
 
     private async Task<InvoiceReminderComposeViewModel> BuildReminderComposeAsync(
@@ -331,15 +478,15 @@ public class BillingController : Controller
         var contacts = await _context.Contacts.AsNoTracking()
             .Where(contact => contact.CustomerId == invoice.CustomerId)
             .ToListAsync(cancellationToken);
-        var recipients = BillingContactHelper.InvoiceEmailRecipients(contacts)
-            .Select(contact => contact.Email!.Trim())
-            .ToList();
+        var addresses = BillingContactHelper.ReminderAddresses(contacts, invoice.Customer.Email);
         var pdf = await InvoiceReminderPdf.TryReadAsync(_context, _invoicePdfs, invoice.Id, cancellationToken);
-        var blocked = !_mailgunOptions.IsConfigured
-            ? "Mailgun is not configured."
-            : recipients.Count == 0
-                ? "No contact is marked to receive invoices."
-                : null;
+        var blocked = pdf.Bytes is not { Length: > 0 }
+            ? "No saved invoice PDF to attach."
+            : !_mailgunOptions.IsConfigured
+                ? "Mailgun is not configured."
+                : addresses.To.Count == 0
+                    ? "No contact is marked to receive invoices."
+                    : null;
         return new InvoiceReminderComposeViewModel
         {
             InvoiceId = invoice.Id,
@@ -347,10 +494,17 @@ public class BillingController : Controller
             PeriodLabel = BillingDueCalculator.PeriodLabel(invoice.BillingRun.Year, invoice.BillingRun.Month),
             WaveInvoiceNumber = invoice.WaveInvoiceNumber,
             Amount = invoice.TotalAmount,
-            Recipients = recipients.Count == 0 ? "None" : string.Join(", ", recipients),
+            Recipients = addresses.To.Count == 0 ? "None" : string.Join(", ", addresses.To),
+            To = addresses.To.Count == 0 ? "None" : string.Join(", ", addresses.To),
+            Cc = addresses.Cc.Count == 0 ? "None" : string.Join(", ", addresses.Cc),
+            Bcc = addresses.Bcc,
             CanSend = blocked == null,
             SendBlockedReason = blocked,
             HasPdf = pdf.Bytes is { Length: > 0 },
+            PdfFileName = pdf.FileName,
+            LastReminder = invoice.ReminderSentAt == null
+                ? null
+                : InvoiceReminderLog.SentLabel(invoice.ReminderSentAt.Value, invoice.ReminderSentTo),
             MailgunConfigured = _mailgunOptions.IsConfigured,
             LogoUrl = string.IsNullOrWhiteSpace(_mailgunOptions.LogoUrl)
                 ? "https://ad-rack.com/wp-content/uploads/2020/10/Ad-Rack-logo-lg.png"
@@ -581,28 +735,16 @@ public class BillingController : Controller
             .Select(c => new { c.Id, c.WaveInvoicePdfPath, c.WaveInvoiceNumber })
             .ToListAsync();
 
-        foreach (var contract in contracts)
-        {
-            var path = _invoicePdfs.ResolveFilePath(contract.WaveInvoicePdfPath, contract.WaveInvoiceNumber, contract.Id);
-            if (path != null)
-            {
-                return PhysicalFile(
-                    path,
-                    "application/pdf",
-                    InvoicePdfStorageService.DownloadFileName(
-                        contract.WaveInvoiceNumber ?? invoice.WaveInvoiceNumber,
-                        contract.WaveInvoicePdfPath));
-            }
-        }
-
-        var byNumber = _invoicePdfs.ResolveFilePath(null, invoice.WaveInvoiceNumber);
-        if (byNumber == null)
+        var path = _invoicePdfs.ResolveReminderFile(
+            invoice.WaveInvoiceNumber,
+            contracts.Select(contract => new ReminderPdfSource(contract.Id, contract.WaveInvoicePdfPath, contract.WaveInvoiceNumber)));
+        if (path == null)
             return NotFound();
 
         return PhysicalFile(
-            byNumber,
+            path,
             "application/pdf",
-            InvoicePdfStorageService.DownloadFileName(invoice.WaveInvoiceNumber, null));
+            InvoicePdfStorageService.DownloadFileName(invoice.WaveInvoiceNumber, path));
     }
 
     [HttpPost]
@@ -1056,6 +1198,17 @@ public class BillingController : Controller
             return RedirectToAction("Details", "Customers", new { id = customerId.Value, tab = "billings" });
 
         return RedirectToAction(nameof(Index), new { year, month });
+    }
+
+    private async Task<List<BillingRunInvoice>> SelectedOutstandingAsync(IReadOnlyList<int> ids)
+    {
+        var asOf = DateOnly.FromDateTime(DateTime.Today);
+        return (await _billingService.GetUnreceivedInvoicesAsync())
+            .Where(invoice => ids.Contains(invoice.Id))
+            .OrderByDescending(invoice => DaysLate(invoice, asOf))
+            .ThenBy(invoice => invoice.Customer.CustomerName)
+            .ThenByDescending(invoice => invoice.Id)
+            .ToList();
     }
 
     private async Task<List<(string Path, string EntryName)>> CollectOutstandingInvoicePdfsAsync(

@@ -5,6 +5,8 @@ using PdfSharp.Pdf.IO;
 
 namespace AdRackHub.Services;
 
+public sealed record ReminderPdfSource(int ContractId, string? StoredFileName, string? ContractInvoiceNumber);
+
 public class InvoicePdfStorageService
 {
     private readonly string _uploadRoot;
@@ -58,6 +60,61 @@ public class InvoicePdfStorageService
 
     public static string BuildFileName(int contractId, string? invoiceNumber) =>
         $"AdRack-{contractId}-{SanitizeFileName(invoiceNumber)}.pdf";
+
+    public string? ResolveReminderFile(string? invoiceNumber, IEnumerable<ReminderPdfSource> sources)
+    {
+        if (string.IsNullOrWhiteSpace(invoiceNumber))
+            return null;
+
+        var number = invoiceNumber.Trim();
+        foreach (var source in sources)
+        {
+            if (source.ContractId <= 0)
+                continue;
+
+            var scoped = ExistingFile(BuildFileName(source.ContractId, number));
+            if (scoped != null)
+                return scoped;
+
+            if (!string.Equals(source.ContractInvoiceNumber?.Trim(), number, StringComparison.OrdinalIgnoreCase))
+                continue;
+
+            var stored = ExistingFile(source.StoredFileName);
+            if (stored != null && FileMatchesInvoiceNumber(stored, number))
+                return stored;
+        }
+
+        return ExistingFile(BuildFileName(number));
+    }
+
+    public static bool FileMatchesInvoiceNumber(string pathOrName, string invoiceNumber)
+    {
+        var name = Path.GetFileName(pathOrName);
+        if (string.IsNullOrWhiteSpace(name) || string.IsNullOrWhiteSpace(invoiceNumber))
+            return false;
+
+        if (string.Equals(name, BuildFileName(invoiceNumber), StringComparison.OrdinalIgnoreCase))
+            return true;
+
+        var suffix = "-" + SanitizeFileName(invoiceNumber) + ".pdf";
+        if (!name.EndsWith(suffix, StringComparison.OrdinalIgnoreCase))
+            return false;
+
+        var stem = name[..^suffix.Length];
+        const string prefix = "AdRack-";
+        return stem.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)
+            && stem.Length > prefix.Length
+            && stem[prefix.Length..].All(char.IsDigit);
+    }
+
+    private string? ExistingFile(string? fileName)
+    {
+        if (string.IsNullOrWhiteSpace(fileName))
+            return null;
+
+        var path = Path.Combine(_uploadRoot, Path.GetFileName(fileName));
+        return File.Exists(path) ? path : null;
+    }
 
     public string? ResolveFilePath(string? storedFileName, string? invoiceNumber = null, int? contractId = null)
     {

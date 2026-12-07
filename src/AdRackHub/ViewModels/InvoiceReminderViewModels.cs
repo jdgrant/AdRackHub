@@ -1,4 +1,5 @@
 using System.ComponentModel.DataAnnotations;
+using AdRackHub.Models;
 using AdRackHub.Services;
 
 namespace AdRackHub.ViewModels;
@@ -52,9 +53,14 @@ public class InvoiceReminderComposeViewModel
     public string? WaveInvoiceNumber { get; set; }
     public decimal Amount { get; set; }
     public string Recipients { get; set; } = string.Empty;
+    public string To { get; set; } = "None";
+    public string Cc { get; set; } = "None";
+    public string Bcc { get; set; } = BillingContactHelper.InvoiceReminderBcc;
     public bool CanSend { get; set; }
     public string? SendBlockedReason { get; set; }
     public bool HasPdf { get; set; }
+    public string? PdfFileName { get; set; }
+    public string? LastReminder { get; set; }
     public bool MailgunConfigured { get; set; }
 
     [Required(ErrorMessage = "Enter a subject.")]

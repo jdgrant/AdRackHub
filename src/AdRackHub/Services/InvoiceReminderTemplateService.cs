@@ -313,24 +313,15 @@ public static class InvoiceReminderPdf
             .Where(contract => contractIds.Contains(contract.Id))
             .Select(contract => new { contract.Id, contract.WaveInvoicePdfPath, contract.WaveInvoiceNumber })
             .ToListAsync(cancellationToken);
-
-        foreach (var contract in contracts)
-        {
-            var path = pdfs.ResolveFilePath(contract.WaveInvoicePdfPath, contract.WaveInvoiceNumber, contract.Id);
-            if (path == null)
-                continue;
-            return (
-                await File.ReadAllBytesAsync(path, cancellationToken),
-                InvoicePdfStorageService.DownloadFileName(contract.WaveInvoiceNumber ?? invoice.WaveInvoiceNumber, contract.WaveInvoicePdfPath));
-        }
-
-        var byNumber = pdfs.ResolveFilePath(null, invoice.WaveInvoiceNumber);
-        if (byNumber == null)
+        var path = pdfs.ResolveReminderFile(
+            invoice.WaveInvoiceNumber,
+            contracts.Select(contract => new ReminderPdfSource(contract.Id, contract.WaveInvoicePdfPath, contract.WaveInvoiceNumber)));
+        if (path == null)
             return (null, null);
 
         return (
-            await File.ReadAllBytesAsync(byNumber, cancellationToken),
-            InvoicePdfStorageService.DownloadFileName(invoice.WaveInvoiceNumber, null));
+            await File.ReadAllBytesAsync(path, cancellationToken),
+            InvoicePdfStorageService.DownloadFileName(invoice.WaveInvoiceNumber, path));
     }
 }
 

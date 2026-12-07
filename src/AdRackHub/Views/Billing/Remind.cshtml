@@ -12,6 +12,10 @@
 </div>
 
 <p>This email starts from the saved Admin template. Changes here apply only to this send.</p>
+@if (!string.IsNullOrWhiteSpace(Model.LastReminder))
+{
+    <p class="text-muted">@Model.LastReminder</p>
+}
 @if (User.IsInRole(AppRoles.Admin))
 {
     <p><a asp-controller="Communications" asp-action="InvoiceReminder">Edit the default template in Admin</a></p>
@@ -34,8 +38,17 @@
                 <label class="form-label" for="reminder-body">Email body</label>
                 <textarea class="form-control" id="reminder-body" name="Body" rows="16" maxlength="8000" required>@Model.Body</textarea>
             </div>
-            <p class="mb-2">To: @Model.Recipients</p>
-            <p class="text-muted small">@(Model.HasPdf ? "The invoice PDF will be attached." : "No invoice PDF is on file, so this email is the message only.")</p>
+            <p class="mb-1">To: @Model.To</p>
+            <p class="mb-1">CC: @Model.Cc</p>
+            <p class="mb-2">BCC: @Model.Bcc</p>
+            @if (Model.HasPdf)
+            {
+                <p class="mb-2">Attached: <a asp-action="InvoicePdf" asp-route-invoiceId="@Model.InvoiceId">@Model.PdfFileName</a></p>
+            }
+            else
+            {
+                <p class="mb-2 text-danger">No saved invoice PDF to attach.</p>
+            }
             @if (!string.IsNullOrWhiteSpace(Model.SendBlockedReason))
             {
                 <p class="text-danger">@Model.SendBlockedReason</p>
