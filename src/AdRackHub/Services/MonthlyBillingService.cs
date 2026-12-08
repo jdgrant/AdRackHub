@@ -777,7 +777,7 @@ public class MonthlyBillingService
             .Include(i => i.Customer)
             .Include(i => i.BillingRun)
             .Include(i => i.Lines)
-            .Where(i => i.Status == BillingRunInvoiceStatus.Submitted)
+            .Where(i => i.Status == BillingRunInvoiceStatus.Submitted && i.TotalAmount > 0)
             .ToListAsync(cancellationToken);
     }
 

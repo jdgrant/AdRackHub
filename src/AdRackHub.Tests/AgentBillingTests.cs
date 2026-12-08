@@ -67,6 +67,24 @@ public class AgentBillingTests
                             Amount = 80
                         }
                     ]
+                },
+                new BillingRunInvoice
+                {
+                    CustomerId = customer.Id,
+                    TotalAmount = 0,
+                    Status = BillingRunInvoiceStatus.Submitted,
+                    WaveInvoiceNumber = "W-101",
+                    Lines =
+                    [
+                        new BillingRunInvoiceLine
+                        {
+                            ContractName = "Rest areas free",
+                            Term = BillingFrequency.Quarterly,
+                            BillingMonthCount = 3,
+                            RouteName = "I-64",
+                            Amount = 0
+                        }
+                    ]
                 }
             ]
         });
@@ -88,7 +106,9 @@ public class AgentBillingTests
         var outstanding = await api.OutstandingAsync(null, null, null, 1, 50, "https://hub.ad-rack.net", CancellationToken.None);
         Assert.Equal(80, outstanding.Body!.Over60.Amount);
         Assert.Equal(1, outstanding.Body.Over60.InvoiceCount);
+        Assert.Equal(1, outstanding.Body.InvoiceCount);
         Assert.Equal(80, outstanding.Body.TotalAmount);
+        Assert.DoesNotContain(outstanding.Body.Items, item => item.WaveInvoiceNumber == "W-101");
         Assert.Contains("/Billing/Outstanding", outstanding.Body.HubUrl);
 
         var forecast = await api.ForecastAsync(today.Year, today.Month, 12, false, 1, 50, "https://hub.ad-rack.net", CancellationToken.None);

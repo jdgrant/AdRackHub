@@ -319,7 +319,7 @@ public class BillingController : Controller
         {
             var notes = new List<string>();
             if (skipped.Count > 0)
-                notes.Add("No invoice email for " + string.Join(", ", skipped.Distinct().Take(8)) + ".");
+                notes.Add("No contact email for " + string.Join(", ", skipped.Distinct().Take(8)) + ".");
             if (skippedNoPdf.Count > 0)
                 notes.Add("No invoice PDF for " + string.Join(", ", skippedNoPdf.Distinct().Take(8)) + ".");
             if (failed.Count > 0)
@@ -397,7 +397,7 @@ public class BillingController : Controller
         if (addresses.To.Count == 0 || !_mailgunOptions.IsConfigured)
         {
             TempData["Error"] = addresses.To.Count == 0
-                ? "No contact is marked to receive invoices."
+                ? "No contact has an email address."
                 : "Mailgun is not configured.";
             return RedirectToAction(nameof(Remind), new { invoiceId = invoice.Id, search = model.Search, weeks = model.Weeks, age = model.Age });
         }
@@ -485,7 +485,7 @@ public class BillingController : Controller
             : !_mailgunOptions.IsConfigured
                 ? "Mailgun is not configured."
                 : addresses.To.Count == 0
-                    ? "No contact is marked to receive invoices."
+                    ? "No contact has an email address."
                     : null;
         return new InvoiceReminderComposeViewModel
         {

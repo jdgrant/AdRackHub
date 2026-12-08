@@ -248,7 +248,7 @@ public class InvoiceReminderTemplateService : IInvoiceReminderReader
             .AsNoTracking()
             .Include(invoice => invoice.Customer)
             .Include(invoice => invoice.BillingRun)
-            .Where(invoice => invoice.Status == BillingRunInvoiceStatus.Submitted);
+            .Where(invoice => invoice.Status == BillingRunInvoiceStatus.Submitted && invoice.TotalAmount > 0);
 
     private static AgentInvoiceReminderReadDto ToReadDto(
         InvoiceReminderTemplate current,

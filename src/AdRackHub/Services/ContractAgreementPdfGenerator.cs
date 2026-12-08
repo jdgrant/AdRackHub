@@ -48,7 +48,16 @@ public class ContractAgreementPdfGenerator
                 ? "Exit"
                 : "Ad-Rack";
         var kind = contract.IsProposal ? "Proposal" : "Contract";
-        return $"{product} {kind} - {customer}.pdf";
+        var file = $"{product} {kind} - {customer}";
+        if (contract.IsProposal)
+        {
+            var proposal = Sanitize(contract.ContractName ?? "");
+            if (!string.IsNullOrWhiteSpace(proposal)
+                && !string.Equals(proposal, customer, StringComparison.OrdinalIgnoreCase))
+                file += $" - {proposal}";
+        }
+
+        return file + ".pdf";
     }
 
     public static ContractAgreementPdfModel Build(CustomerContract contract)
@@ -56,15 +65,15 @@ public class ContractAgreementPdfGenerator
         var billingMonths = AnnualBillingHelper.BillingMonths(contract);
         var beginning = contract.ContractStartDate ?? contract.NextBillDate;
         var ending = contract.ContractEndDate;
-        var anchor = beginning ?? DateOnly.FromDateTime(DateTime.Today);
         var lines = BuildRouteLines(contract);
         var monthlyTotal = lines.Where(l => l.Selected).Sum(l => l.MonthlyAmount);
+        var dueMonths = MonthsDueEachBilling(contract);
         return new ContractAgreementPdfModel
         {
             CustomerName = (contract.Customer?.CustomerName ?? contract.ContractName).Trim(),
             MonthlyTotal = monthlyTotal,
-            AmountDue = contract.ContractRoutes.Sum(cr =>
-                BillingDueCalculator.RouteAmount(contract, AnnualBillingHelper.GetBillingAmount(cr), anchor)),
+            AmountDue = AnnualBillingHelper.MonthlyRateToBillingPeriodAmount(monthlyTotal, dueMonths),
+            AmountDueLabel = dueMonths <= 1 ? "Amount due (USD):" : "Amount due each billing:",
             AdvertisingSpaces = contract.AdvertisingSpaces > 0 ? contract.AdvertisingSpaces : 1,
             BeginningLabel = beginning?.ToString("MMMM d, yyyy", Us),
             EndingLabel = ending?.ToString("MMMM d, yyyy", Us),
@@ -80,6 +89,56 @@ public class ContractAgreementPdfGenerator
             ExitLines = lines.Where(l => l.Product == RouteProduct.Exits).ToList(),
             ServiceMonthNote = ServiceMonthNote(contract.ServiceMonthMask)
         };
+    }
+
+    /// <summary>
+    /// Service months covered by one billing period. A seasonal contract uses the
+    /// period that contains the most active months, so a November start does not
+    /// shrink a six-month season down to a single month.
+    /// </summary>
+    public static int MonthsDueEachBilling(CustomerContract contract)
+    {
+        var billingMonths = Math.Max(AnnualBillingHelper.BillingMonths(contract), 1);
+        var service = SubscribedMonths.GetMonths(contract.ServiceMonthMask).ToHashSet();
+        if (service.Count is 0 or 12)
+            return billingMonths;
+
+        var best = 0;
+        for (var start = 1; start <= 12; start++)
+        {
+            var count = 0;
+            for (var offset = 0; offset < billingMonths; offset++)
+            {
+                var month = ((start - 1 + offset) % 12) + 1;
+                if (service.Contains(month))
+                    count++;
+            }
+
+            best = Math.Max(best, count);
+        }
+
+        var inTerm = ServiceMonthsInsideTerm(contract, service);
+        if (inTerm > 0)
+            best = Math.Min(best, inTerm);
+        return best == 0 ? billingMonths : best;
+    }
+
+    private static int ServiceMonthsInsideTerm(CustomerContract contract, HashSet<int> service)
+    {
+        if (contract.ContractStartDate is not { } start || contract.ContractEndDate is not { } end || end < start)
+            return service.Count;
+
+        var count = 0;
+        var month = new DateOnly(start.Year, start.Month, 1);
+        var last = new DateOnly(end.Year, end.Month, 1);
+        while (month <= last)
+        {
+            if (service.Contains(month.Month))
+                count++;
+            month = month.AddMonths(1);
+        }
+
+        return count;
     }
 
     /// <summary>
@@ -145,7 +204,7 @@ public class ContractAgreementPdfGenerator
             col.Item().LineHorizontal(1).LineColor(Rule);
             col.Item().PaddingTop(10).Element(body => DrawPreamble(body, model));
             col.Item().PaddingTop(22).Element(routes => DrawRoutes(routes, model));
-            col.Item().AlignRight().Width(250).PaddingTop(10).Column(totals =>
+            col.Item().AlignRight().Width(290).PaddingTop(10).Column(totals =>
             {
                 totals.Item().Row(total =>
                 {
@@ -155,7 +214,7 @@ public class ContractAgreementPdfGenerator
                 totals.Item().PaddingTop(4).LineHorizontal(1).LineColor(Rule);
                 totals.Item().PaddingTop(6).Row(due =>
                 {
-                    due.RelativeItem().Text("Amount due (USD):").Bold().AlignRight();
+                    due.RelativeItem().Text(model.AmountDueLabel).Bold().AlignRight();
                     due.ConstantItem(78).Text(model.AmountDue.ToString("C", Us)).Bold().AlignRight();
                 });
             });
@@ -648,6 +707,7 @@ public sealed class ContractAgreementPdfModel
     public string CustomerName { get; init; } = string.Empty;
     public decimal MonthlyTotal { get; init; }
     public decimal AmountDue { get; init; }
+    public string AmountDueLabel { get; init; } = "Amount due (USD):";
     public int AdvertisingSpaces { get; init; } = 1;
     public string? BeginningLabel { get; init; }
     public string? EndingLabel { get; init; }

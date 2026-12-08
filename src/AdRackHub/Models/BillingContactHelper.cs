@@ -50,41 +50,25 @@ public static class BillingContactHelper
             .ToList();
 
     /// <summary>
-    /// To is every billing contact and every contact marked to receive invoices, comma-ready as a list.
-    /// CC is every other contact email. BCC is always Jon.
+    /// To is every contact who has an email, plus the customer email when it is not already included.
+    /// BCC is always Jon.
     /// </summary>
     public static (IReadOnlyList<string> To, IReadOnlyList<string> Cc, string Bcc) ReminderAddresses(
         IEnumerable<Contact> contacts,
         string? customerEmail = null)
     {
-        var list = contacts as IList<Contact> ?? contacts.ToList();
-        var to = Emails(list.Where(contact =>
-            !string.IsNullOrWhiteSpace(contact.Email)
-            && (contact.SendInvoice || contact.Role == ContactRole.Billing)));
-        var used = new HashSet<string>(to, StringComparer.OrdinalIgnoreCase);
-        var cc = Emails(list.Where(contact => !string.IsNullOrWhiteSpace(contact.Email)))
-            .Where(email => used.Add(email))
+        var to = ContactsWithEmail(contacts)
+            .Select(contact => contact.Email!.Trim())
             .ToList();
         if (!string.IsNullOrWhiteSpace(customerEmail))
         {
             var email = customerEmail.Trim();
-            if (used.Add(email))
-            {
-                if (to.Count == 0)
-                    to.Add(email);
-                else
-                    cc.Add(email);
-            }
+            if (!to.Contains(email, StringComparer.OrdinalIgnoreCase))
+                to.Add(email);
         }
 
-        return (to, cc, InvoiceReminderBcc);
+        return (to, [], InvoiceReminderBcc);
     }
-
-    private static List<string> Emails(IEnumerable<Contact> contacts) =>
-        contacts
-            .Select(contact => contact.Email!.Trim())
-            .Distinct(StringComparer.OrdinalIgnoreCase)
-            .ToList();
 
     public static IReadOnlyList<Contact> ContactsWithEmail(IEnumerable<Contact> contacts) =>
         contacts
