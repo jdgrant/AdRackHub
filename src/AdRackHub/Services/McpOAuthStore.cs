@@ -103,6 +103,31 @@ public sealed class McpOAuthStore
         return raw;
     }
 
+    public McpRefreshToken? FindRefreshToken(string rawToken)
+    {
+        var hash = Hash(rawToken);
+        lock (_gate)
+        {
+            Prune();
+            return _state.RefreshTokens.FirstOrDefault(t =>
+                FixedEquals(t.TokenHash, hash) && t.ExpiresAt > DateTimeOffset.UtcNow);
+        }
+    }
+
+    public bool ExtendRefreshToken(string rawToken, DateTimeOffset expiresAt)
+    {
+        var hash = Hash(rawToken);
+        lock (_gate)
+        {
+            var token = _state.RefreshTokens.FirstOrDefault(t => FixedEquals(t.TokenHash, hash));
+            if (token == null || token.ExpiresAt <= DateTimeOffset.UtcNow)
+                return false;
+            token.ExpiresAt = expiresAt;
+            Persist();
+            return true;
+        }
+    }
+
     public McpRefreshToken? TakeRefreshToken(string rawToken)
     {
         var hash = Hash(rawToken);

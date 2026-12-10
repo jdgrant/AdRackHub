@@ -94,6 +94,60 @@ public class AgentMcpTests
     }
 
     [Fact]
+    public async Task GeminiCanRegisterAndRefreshWithoutReplacingTheRefreshToken()
+    {
+        var store = new McpOAuthStore(null, NullLogger<McpOAuthStore>.Instance);
+        var services = new ServiceCollection();
+        services.AddHttpClient();
+        services.AddSingleton(store);
+        services.AddSingleton<IMcpUserDirectory>(new DirectoryUser());
+        services.AddSingleton<IOptions<McpOAuthOptions>>(Options.Create(new McpOAuthOptions()));
+        services.AddSingleton<McpOAuthService>();
+        await using var provider = services.BuildServiceProvider();
+        var oauth = provider.GetRequiredService<McpOAuthService>();
+        var redirect = "https://oauth-redirect.googleusercontent.com/r/user_bound_custom-mcp-adrack";
+        var resource = "https://hub.ad-rack.net/mcp";
+        var registered = oauth.Register(JsonSerializer.Deserialize<JsonElement>("""
+            {"client_name":"Gemini","redirect_uris":["https://oauth-redirect.googleusercontent.com/r/user_bound_custom-mcp-adrack"],"token_endpoint_auth_method":"none","grant_types":["authorization_code","refresh_token"]}
+            """));
+        Assert.True(registered.Succeeded);
+
+        var verifier = new string('b', 50);
+        var challenge = McpOAuthStore.Base64Url(SHA256.HashData(Encoding.ASCII.GetBytes(verifier)));
+        var decision = await oauth.ValidateAuthorizationAsync(new McpAuthorizationRequest
+        {
+            ResponseType = "code",
+            ClientId = registered.Client!.ClientId,
+            RedirectUri = redirect,
+            Scope = "customers:read customers:write offline_access",
+            CodeChallenge = challenge,
+            CodeChallengeMethod = "S256",
+            Resource = "",
+            ExpectedResource = resource
+        }, false, CancellationToken.None);
+        Assert.NotNull(decision.Consent);
+        Assert.Equal(resource, decision.Consent!.Resource);
+        Assert.Contains("offline_access", decision.Consent.Scope, StringComparison.Ordinal);
+
+        var code = oauth.CreateAuthorizationCode(decision.Consent, new McpDirectoryUser("admin", "jon@ad-rack.net", true, true));
+        var issued = await oauth.ExchangeAuthorizationCodeAsync(code, registered.Client.ClientId, redirect, verifier, null, false, false, CancellationToken.None);
+        Assert.True(issued.Succeeded);
+        Assert.False(string.IsNullOrWhiteSpace(issued.RefreshToken));
+
+        var rejected = await oauth.RefreshAsync(issued.RefreshToken, registered.Client.ClientId, "https://evil.example/mcp", false, CancellationToken.None);
+        Assert.False(rejected.Succeeded);
+
+        var first = await oauth.RefreshAsync(issued.RefreshToken, registered.Client.ClientId, null, false, CancellationToken.None);
+        Assert.True(first.Succeeded);
+        Assert.Equal(issued.RefreshToken, first.RefreshToken);
+
+        var second = await oauth.RefreshAsync(issued.RefreshToken, registered.Client.ClientId, resource, false, CancellationToken.None);
+        Assert.True(second.Succeeded);
+        Assert.Equal(issued.RefreshToken, second.RefreshToken);
+        Assert.NotEqual(first.AccessToken, second.AccessToken);
+    }
+
+    [Fact]
     public async Task CreateStopsForDuplicatesAndDefaultsOmittedTypeToProspect()
     {
         var fake = new FakeAgentApi();
@@ -259,6 +313,7 @@ public class AgentMcpTests
         var page = htmlBody;
         Assert.Contains("<h2", page, StringComparison.OrdinalIgnoreCase);
         Assert.Contains("Add custom MCP server", page);
+        Assert.Contains("gemini.google.com", page);
         Assert.Contains("/mcp", page);
         Assert.DoesNotContain("/docs/agent.md", page);
 

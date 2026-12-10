@@ -31,6 +31,18 @@ public class McpOAuthRedirectTests
     }
 
     [Fact]
+    public void GeminiRedirectsAreAllowed()
+    {
+        Assert.True(Allowed("https://oauth-redirect.googleusercontent.com/r/user_bound_custom-mcp-adrack"));
+        Assert.True(Allowed("https://oauth-redirect.googleusercontent.com/a/user_bound_custom-mcp-adrack"));
+        Assert.True(Allowed("https://oauth-redirect-sandbox.googleusercontent.com/r/user_bound_custom-mcp-adrack"));
+        Assert.True(Allowed("https://oauth-redirect-test.googleusercontent.com/a/user_bound_custom-mcp-adrack"));
+        Assert.False(Allowed("https://oauth-redirect.googleusercontent.com/other/callback"));
+        Assert.False(Allowed("https://evil.googleusercontent.com/r/user_bound_custom-mcp-adrack"));
+        Assert.False(Allowed("https://oauth-redirect.googleusercontent.com.evil.example/r/callback"));
+    }
+
+    [Fact]
     public void LocalhostRedirectsAreAllowed()
     {
         Assert.True(Allowed("http://localhost/callback"));

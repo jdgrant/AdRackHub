@@ -69,7 +69,9 @@ public sealed class McpOAuthService
             return McpAuthorizationDecision.RedirectError(request, "invalid_request", "PKCE S256 code_challenge is required.");
         }
 
-        if (!string.Equals(request.Resource, request.ExpectedResource, StringComparison.Ordinal))
+        var resource = string.IsNullOrWhiteSpace(request.Resource) ? request.ExpectedResource : request.Resource;
+        if (string.IsNullOrWhiteSpace(request.ExpectedResource)
+            || !string.Equals(resource, request.ExpectedResource, StringComparison.Ordinal))
             return McpAuthorizationDecision.RedirectError(request, "invalid_target", "resource must be the Ad-Rack MCP URL.");
 
         if (request.State?.Length > 512)
@@ -86,7 +88,7 @@ public sealed class McpOAuthService
             State = request.State,
             Scope = scope,
             CodeChallenge = request.CodeChallenge,
-            Resource = request.Resource,
+            Resource = resource,
             CanRead = scope.Contains("customers:read", StringComparison.Ordinal),
             CanWrite = scope.Contains("customers:write", StringComparison.Ordinal)
         });
@@ -133,13 +135,14 @@ public sealed class McpOAuthService
         }
 
         var stored = _store.TakeAuthorizationCode(code);
-        if (stored == null
-            || !string.Equals(stored.ClientId, clientId, StringComparison.Ordinal)
-            || !string.Equals(stored.Resource, resource, StringComparison.Ordinal))
+        if (stored == null || !string.Equals(stored.ClientId, clientId, StringComparison.Ordinal))
         {
             _logger.LogInformation("MCP token request rejected: invalid_grant.");
             return McpTokenResult.Failed("invalid_grant", "The authorization code is invalid or expired.");
         }
+
+        if (!ResourceMatches(resource, stored.Resource))
+            return McpTokenResult.Failed("invalid_target", "resource must be the Ad-Rack MCP URL.");
 
         if (!string.Equals(stored.RedirectUri, redirectUri, StringComparison.Ordinal))
         {
@@ -180,20 +183,40 @@ public sealed class McpOAuthService
         if (string.IsNullOrWhiteSpace(refreshToken) || string.IsNullOrWhiteSpace(clientId))
             return McpTokenResult.Failed("invalid_request", "refresh_token and client_id are required.");
 
-        var stored = _store.TakeRefreshToken(refreshToken);
-        if (stored == null
-            || !string.Equals(stored.ClientId, clientId, StringComparison.Ordinal)
-            || !string.Equals(stored.Resource, resource, StringComparison.Ordinal))
+        var stored = _store.FindRefreshToken(refreshToken);
+        if (stored == null || !string.Equals(stored.ClientId, clientId, StringComparison.Ordinal))
         {
             _logger.LogInformation("MCP refresh rejected: invalid_grant.");
             return McpTokenResult.Failed("invalid_grant", "The refresh token is invalid or expired.");
         }
 
+        if (!ResourceMatches(resource, stored.Resource))
+            return McpTokenResult.Failed("invalid_target", "resource must be the Ad-Rack MCP URL.");
+
         var user = await _users.FindAsync(stored.UserId, cancellationToken);
         if (user == null || !user.IsAdmin)
             return McpTokenResult.Failed("invalid_grant", "The AdRackHub admin account is no longer allowed to connect.");
 
-        return IssueTokens(clientId, user, stored.Resource, stored.Scope);
+        if (!_store.ExtendRefreshToken(refreshToken, DateTimeOffset.UtcNow.Add(RefreshLifetime)))
+            return McpTokenResult.Failed("invalid_grant", "The refresh token is invalid or expired.");
+
+        var access = _store.SaveAccessToken(new McpAccessToken
+        {
+            UserId = user.Id,
+            Email = user.Email,
+            EmailVerified = user.EmailVerified,
+            Resource = stored.Resource,
+            Scope = stored.Scope,
+            ExpiresAt = DateTimeOffset.UtcNow.Add(AccessLifetime)
+        });
+        _logger.LogInformation("MCP access token refreshed for user {UserId}.", user.Id);
+        return McpTokenResult.Issued(access, refreshToken, stored.Scope, (int)AccessLifetime.TotalSeconds);
+    }
+
+    private static bool ResourceMatches(string? presented, string stored)
+    {
+        var resource = string.IsNullOrWhiteSpace(presented) ? stored : presented;
+        return string.Equals(resource, stored, StringComparison.Ordinal);
     }
 
     public McpAccessPrincipal? ValidateAccessToken(string rawToken, string resource)

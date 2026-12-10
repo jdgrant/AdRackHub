@@ -11,6 +11,12 @@ public static class McpOAuthRules
         "https://cursor.com/",
         "https://www.cursor.com/",
         "https://*.cursor.com/",
+        "https://oauth-redirect.googleusercontent.com/r",
+        "https://oauth-redirect.googleusercontent.com/a",
+        "https://oauth-redirect-sandbox.googleusercontent.com/r",
+        "https://oauth-redirect-sandbox.googleusercontent.com/a",
+        "https://oauth-redirect-test.googleusercontent.com/r",
+        "https://oauth-redirect-test.googleusercontent.com/a",
         "http://localhost",
         "http://127.0.0.1"
     ];
@@ -20,7 +26,8 @@ public static class McpOAuthRules
         "customers:read",
         "customers:write",
         "openid",
-        "email"
+        "email",
+        "offline_access"
     };
 
     public static bool RedirectAllowed(string uri, IReadOnlyList<string>? prefixes)
@@ -71,7 +78,7 @@ public static class McpOAuthRules
         if (parts.Length == 0 || parts.Any(part => !SupportedScopes.Contains(part)))
         {
             scope = string.Empty;
-            error = "scope must be customers:read, customers:write, openid, or email.";
+            error = "scope must be customers:read, customers:write, openid, email, or offline_access.";
             return false;
         }
 
@@ -99,7 +106,7 @@ public static class McpOAuthRules
     private static bool TryParseCallback(string uri, out Uri parsed)
     {
         parsed = null!;
-        if (string.IsNullOrWhiteSpace(uri) || uri.Length > 512 || !Uri.TryCreate(uri, UriKind.Absolute, out var created))
+        if (string.IsNullOrWhiteSpace(uri) || uri.Length > 2048 || !Uri.TryCreate(uri, UriKind.Absolute, out var created))
             return false;
         if (!string.IsNullOrEmpty(created.Fragment) || !string.IsNullOrEmpty(created.UserInfo))
             return false;

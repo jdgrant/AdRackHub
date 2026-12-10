@@ -40,6 +40,17 @@ public static class AgentApiGuide
             7. Select Create as a plugin, then install it.
             8. When ChatGPT asks to connect, sign in to AdRackHub as an admin and choose Allow.
 
+            ## Gemini app
+
+            1. On a computer, open https://gemini.google.com and sign in with a personal Google account. History must be on.
+            2. Open Settings, then Connected apps.
+            3. Under Custom apps, add a custom app.
+            4. MCP server URL: `BASE_URL/mcp`
+            5. Leave advanced credentials empty. Gemini registers itself.
+            6. Continue, then sign in to AdRackHub as an admin and choose Allow.
+
+            The connection is then available in the Gemini web app and the Gemini mobile app. Type @ and choose Ad-Rack when a prompt should use it.
+
             The plugin tools are `search_customers`, `get_customer`, `create_customer`, `update_customer`, `add_contact`, `update_contact`, `create_activity`, `list_activities`, `billing_due`, `billing_outstanding`, `billing_forecast`, `contract_end_dates`, `invoice_reminder_template`, `route_period_report`, `driver_change_report`, `brochure_receipt_matches`, `search_stops`, `list_visits`, and `log_stop_visit`. New records default to Prospect. Creating a Customer, or changing a Prospect to Customer, assigns a brochure id and sends the customer to Wave. There is no delete tool.
 
             `create_activity` adds a Note, Call, Email, Meeting, Action, Task, or Brochures Needed item. `list_activities` reads open Hub tasks and email follow-ups. `billing_due`, `billing_outstanding`, `billing_forecast`, and `contract_end_dates` read bills due, unpaid invoices, the billing forecast, and contract end dates. They do not send invoices or mark them received. `invoice_reminder_template` reads and renders the Admin invoice reminder. It does not save or send it. `log_stop_visit` records the driver and the before and after photos. Pass each email image attachment as base64.

@@ -48,6 +48,26 @@
     </div>
 </section>
 
+<section class="card mb-4" id="gemini-app">
+    <div class="card-body">
+        <h2 class="h5">Gemini app</h2>
+        <p>Connect the same Ad-Rack server from the Gemini web app. Sign in there with a personal Google account and leave History on. Leave advanced credentials empty so Gemini registers itself, then sign in to AdRackHub as an admin and choose Allow. After that, the connection is available in the Gemini mobile app. Type @@ and choose Ad-Rack when a prompt should use it.</p>
+        <ol>
+            <li>On a computer, open <a href="https://gemini.google.com">gemini.google.com</a>.</li>
+            <li>Open Settings, then Connected apps.</li>
+            <li>Under Custom apps, add a custom app.</li>
+            <li>Paste the MCP server URL below.</li>
+            <li>Leave advanced credentials empty.</li>
+            <li>Continue, then sign in to AdRackHub as an admin and choose Allow.</li>
+        </ol>
+        <label class="form-label" for="gemini-mcp-url">MCP server URL</label>
+        <div class="input-group mb-0">
+            <input id="gemini-mcp-url" class="form-control" readonly value="@Model.McpUrl" />
+            <button class="btn btn-outline-primary" type="button" data-copy-target="gemini-mcp-url">Copy</button>
+        </div>
+    </div>
+</section>
+
 <div class="card mb-4">
     <div class="card-body">
         <h2 class="h5">Give this to ChatGPT</h2>
