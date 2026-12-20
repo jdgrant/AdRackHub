@@ -561,7 +561,7 @@ public class CustomerRouteMatrixService
             if (_routesByRouteId.TryGetValue(routeId, out var customerRoute) && customerRoute.RatePerMonth > 0)
                 return Math.Round(customerRoute.RatePerMonth * 12m, 2, MidpointRounding.AwayFromZero);
 
-            if (_billingRoutes.TryGetValue(routeId, out var billingRoute) && billingRoute.BillingRoute.BillingAmount > 0)
+            if (_billingRoutes.TryGetValue(routeId, out var billingRoute))
                 return AnnualBillingHelper.ToAnnualPrice(billingRoute.BillingRoute.BillingAmount, billingRoute.Term);
 
             return null;

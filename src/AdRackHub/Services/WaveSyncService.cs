@@ -397,6 +397,7 @@ public class WaveSyncService
 
         var dueItems = contracts
             .Where(c => BillingDueCalculator.IsContractDue(c, year, month))
+            .Where(c => !ContractBillingSuccession.IsSupersededOn(c, contracts, c.NextBillDate!.Value))
             .SelectMany(c => c.ContractRoutes.Select(cr => new
             {
                 Contract = c,

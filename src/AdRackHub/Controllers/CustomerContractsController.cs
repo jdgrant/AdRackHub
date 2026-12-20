@@ -708,9 +708,7 @@ public class CustomerContractsController : Controller
             .OrderBy(cr => cr.Route.RouteName)
             .Select(cr =>
             {
-                var stored = cr.BillingAmount > 0
-                    ? cr.BillingAmount
-                    : AnnualBillingHelper.ToBillingPeriodAmount(cr.Route.Price, months);
+                var stored = cr.BillingAmount;
                 assignments.TryGetValue(cr.RouteId, out var assignment);
                 var activeStops = cr.Route.Stops
                     .Where(stop => stop.Status == StopStatus.Active)
@@ -795,11 +793,13 @@ public class CustomerContractsController : Controller
             var customerRoute = customerRoutes.FirstOrDefault(cr => cr.RouteId == r.Id);
             postedByRouteId.TryGetValue(r.Id, out var posted);
 
-            var billingAmount = posted?.BillingAmount > 0
-                ? posted.BillingAmount
-                : existingAmounts.TryGetValue(r.Id, out var existingAmount) && existingAmount > 0
-                    ? AnnualBillingHelper.BillingPeriodAmountToMonthlyRate(existingAmount, billingMonthCount)
-                    : defaultMonthly;
+            decimal billingAmount;
+            if (posted != null)
+                billingAmount = posted.BillingAmount;
+            else if (existingAmounts.TryGetValue(r.Id, out var existingAmount))
+                billingAmount = AnnualBillingHelper.BillingPeriodAmountToMonthlyRate(existingAmount, billingMonthCount);
+            else
+                billingAmount = defaultMonthly;
 
             bool allStops;
             HashSet<int> selectedStopIds;

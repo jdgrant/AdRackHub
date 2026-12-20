@@ -44,13 +44,12 @@ public class MonthlyBillingService
         int months,
         int selectedYear,
         int selectedMonth,
-        bool useProposals = false,
         CancellationToken cancellationToken = default)
     {
         var (contracts, sent) = await LoadForecastInputsAsync(fromMonth, months, cancellationToken);
         return (
             BillingForecastCalculator.Build(contracts, fromMonth, months, selectedYear, selectedMonth, sent, ignoreEndDate: false),
-            BillingForecastCalculator.Build(contracts, fromMonth, months, selectedYear, selectedMonth, sent, ignoreEndDate: true, preferProposals: useProposals));
+            BillingForecastCalculator.Build(contracts, fromMonth, months, selectedYear, selectedMonth, sent, ignoreEndDate: true));
     }
 
     async Task<(List<CustomerContract> Contracts, List<SentForecastInvoice> Sent)> LoadForecastInputsAsync(
@@ -133,6 +132,7 @@ public class MonthlyBillingService
         return contracts
             .Where(c => BillingDueCalculator.IsContractDue(c, year, month))
             .Where(c => !billedContractIds.Contains(c.Id))
+            .Where(c => !ContractBillingSuccession.IsSupersededOn(c, contracts, c.NextBillDate!.Value))
             .SelectMany(c =>
             {
                 var span = BillingDueCalculator.BillableSpanFor(c, c.NextBillDate!.Value);

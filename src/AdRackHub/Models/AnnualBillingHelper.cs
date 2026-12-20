@@ -120,6 +120,10 @@ public static class AnnualBillingHelper
         return Math.Round(monthlyRate * (1m + increasePercent / 100m), 0, MidpointRounding.AwayFromZero);
     }
 
+    /// <summary>
+    /// Stored period amount, including a legitimate $0 free or comped route.
+    /// Route list price is not substituted for zero.
+    /// </summary>
     public static decimal GetBillingAmount(CustomerContractRoute contractRoute) =>
-        contractRoute.BillingAmount > 0 ? contractRoute.BillingAmount : contractRoute.Route.Price;
+        contractRoute.BillingAmount;
 }

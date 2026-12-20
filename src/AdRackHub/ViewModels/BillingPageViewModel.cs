@@ -108,11 +108,8 @@ public class BillingForecastPageViewModel
 {
     public int Year { get; set; }
     public int Month { get; set; }
-    public bool UseProposals { get; set; }
 
-    public string AlternateTitle => UseProposals
-        ? "Proposal when one exists"
-        : "If end dates are ignored";
+    public string AlternateTitle => "If end dates are ignored";
     public IReadOnlyList<BillingMonthForecast> Months { get; set; } = Array.Empty<BillingMonthForecast>();
     public IReadOnlyList<BillingMonthForecast> IgnoringEndDates { get; set; } = Array.Empty<BillingMonthForecast>();
     public BillingMonthForecast? Selected { get; set; }

@@ -55,8 +55,7 @@ public static class BillingForecastCalculator
         int selectedYear,
         int selectedMonth,
         IEnumerable<SentForecastInvoice>? sentInvoices = null,
-        bool ignoreEndDate = false,
-        bool preferProposals = false)
+        bool ignoreEndDate = false)
     {
         months = Math.Clamp(months, 1, 24);
         var start = new DateOnly(fromMonth.Year, fromMonth.Month, 1);
@@ -96,12 +95,13 @@ public static class BillingForecastCalculator
             });
         }
 
-        var customersWithProposals = preferProposals
-            ? contracts.Where(IsSchedulableProposal).Select(c => c.CustomerId).ToHashSet()
-            : [];
+        var all = contracts.ToList();
 
-        foreach (var contract in contracts)
+        foreach (var contract in all)
         {
+            if (contract.IsProposal)
+                continue;
+
             if (contract.Customer is { Type: not CustomerType.Customer })
                 continue;
 
@@ -109,22 +109,16 @@ public static class BillingForecastCalculator
                 continue;
 
             var customerName = contract.Customer?.CustomerName ?? "";
-            if (contract.IsProposal)
-            {
-                if (!customersWithProposals.Contains(contract.CustomerId))
-                    continue;
-                if (contract.ContractEndDate is { } proposalEnd && proposalEnd < start)
-                    continue;
 
-                AddScheduledDates(contract, customerName, start, horizon, index, ignoreEndDate: false, includeProposal: true);
-                continue;
-            }
-
-            if (!BillingDueCalculator.IsActiveContract(contract, start))
+            // Ignore-end-date still has to see contracts that ended before this
+            // window so an eligible agreement can be assumed to renew.
+            if (!ignoreEndDate && !BillingDueCalculator.IsActiveContract(contract, start))
                 continue;
 
-            var assumeRenewal = ignoreEndDate && !customersWithProposals.Contains(contract.CustomerId);
-            AddScheduledDates(contract, customerName, start, horizon, index, assumeRenewal, includeProposal: false);
+            // A later signed contract that covers these routes is the renewal.
+            // Do not also keep forecasting the earlier contract.
+            var assumeRenewal = ignoreEndDate && !ContractBillingSuccession.HasCoveringSuccessor(contract, all);
+            AddScheduledDates(contract, customerName, start, horizon, index, assumeRenewal, includeProposal: false, all);
         }
 
         foreach (var bucket in buckets)
@@ -147,13 +141,16 @@ public static class BillingForecastCalculator
         DateOnly horizon,
         Dictionary<(int Year, int Month), BillingMonthForecast> index,
         bool ignoreEndDate,
-        bool includeProposal)
+        bool includeProposal,
+        IReadOnlyList<CustomerContract> all)
     {
         void consider(DateOnly date)
         {
             if (date < start || date >= horizon)
                 return;
             if (!BillingDueCalculator.WouldBeDueOn(contract, date, ignoreEndDate, includeProposal))
+                return;
+            if (ContractBillingSuccession.IsSupersededOn(contract, all, date))
                 return;
             if (!index.TryGetValue((date.Year, date.Month), out var bucket))
                 return;
@@ -254,11 +251,6 @@ public static class BillingForecastCalculator
             return false;
         }
     }
-
-    static bool IsSchedulableProposal(CustomerContract contract) =>
-        contract.IsProposal
-        && (contract.NextBillDate != null || contract.ContractStartDate != null)
-        && contract.ContractRoutes.Any(cr => AnnualBillingHelper.GetBillingAmount(cr) > 0m);
 
     static void AddLine(BillingMonthForecast bucket, BillingForecastLine line)
     {
