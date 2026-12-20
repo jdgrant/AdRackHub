@@ -864,6 +864,12 @@ body.customer-map-open {
   border: 1px solid #f1aeb5;
 }
 
+.crm-badge-previous {
+  background: #e7e3f5;
+  color: #3d2f6b;
+  border: 1px solid #cfc4ea;
+}
+
 @media print {
   .crm-flag-icon,
   .crm-flag-icon-sm {

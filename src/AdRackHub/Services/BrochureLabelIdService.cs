@@ -15,14 +15,20 @@ public class BrochureLabelIdService
 
     public async Task AssignMissingAsync(CancellationToken cancellationToken = default)
     {
+        // Brochure codes are unique across every record. A prospect, including a
+        // deleted one, can already hold the next number a new customer would get.
+        var used = (await _context.Customers
+                .AsNoTracking()
+                .Where(c => c.BrochureCode != null && c.BrochureCode != "")
+                .Select(c => c.BrochureCode!)
+                .ToListAsync(cancellationToken))
+            .Select(code => code.Trim().ToUpperInvariant())
+            .Where(code => code.Length > 0)
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+
         var customers = await _context.Customers
             .Where(c => c.Type == CustomerType.Customer)
             .ToListAsync(cancellationToken);
-
-        var used = customers
-            .Where(c => BrochureCode.Matches(c.BrochureCode))
-            .Select(c => c.BrochureCode!)
-            .ToHashSet(StringComparer.OrdinalIgnoreCase);
 
         var missing = customers
             .Where(c => !BrochureCode.Matches(c.BrochureCode))

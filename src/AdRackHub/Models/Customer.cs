@@ -132,4 +132,5 @@ public class Customer
     public ICollection<CustomerWarehouseLocation> WarehouseLocations { get; set; } = new List<CustomerWarehouseLocation>();
     public ICollection<CustomerNote> Notes { get; set; } = new List<CustomerNote>();
     public ICollection<CustomerTask> Tasks { get; set; } = new List<CustomerTask>();
+    public ICollection<CustomerTag> Tags { get; set; } = new List<CustomerTag>();
 }

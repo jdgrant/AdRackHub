@@ -33,6 +33,7 @@ public class ApplicationDbContext : IdentityDbContext<ApplicationUser>
     public DbSet<CustomerBrochureInventory> CustomerBrochureInventories => Set<CustomerBrochureInventory>();
     public DbSet<CustomerWarehouseLocation> CustomerWarehouseLocations => Set<CustomerWarehouseLocation>();
     public DbSet<CustomerNote> CustomerNotes => Set<CustomerNote>();
+    public DbSet<CustomerTag> CustomerTags => Set<CustomerTag>();
     public DbSet<CustomerNoteSubNote> CustomerNoteSubNotes => Set<CustomerNoteSubNote>();
     public DbSet<CustomerTask> CustomerTasks => Set<CustomerTask>();
     public DbSet<ContractHistoryLine> ContractHistoryLines => Set<ContractHistoryLine>();
@@ -137,6 +138,16 @@ public class ApplicationDbContext : IdentityDbContext<ApplicationUser>
             e.HasOne(n => n.Customer)
                 .WithMany(c => c.Notes)
                 .HasForeignKey(n => n.CustomerId)
+                .OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<CustomerTag>(e =>
+        {
+            e.Property(t => t.Name).HasMaxLength(80);
+            e.HasIndex(t => new { t.CustomerId, t.Name }).IsUnique();
+            e.HasOne(t => t.Customer)
+                .WithMany(c => c.Tags)
+                .HasForeignKey(t => t.CustomerId)
                 .OnDelete(DeleteBehavior.Cascade);
         });
 

@@ -570,6 +570,30 @@ namespace AdRackHub.Data.Migrations
                     b.ToTable("CustomerTasks");
                 });
 
+            modelBuilder.Entity("AdRackHub.Models.CustomerTag", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<int>("CustomerId")
+                        .HasColumnType("int");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(80)
+                        .HasColumnType("nvarchar(80)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CustomerId", "Name")
+                        .IsUnique();
+
+                    b.ToTable("CustomerTags");
+                });
+
             modelBuilder.Entity("AdRackHub.Models.Customer", b =>
                 {
                     b.Property<int>("Id")
@@ -1373,6 +1397,17 @@ namespace AdRackHub.Data.Migrations
                     b.Navigation("Customer");
                 });
 
+            modelBuilder.Entity("AdRackHub.Models.CustomerTag", b =>
+                {
+                    b.HasOne("AdRackHub.Models.Customer", "Customer")
+                        .WithMany("Tags")
+                        .HasForeignKey("CustomerId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Customer");
+                });
+
             modelBuilder.Entity("AdRackHub.Models.Customer", b =>
                 {
                     b.HasOne("AdRackHub.Models.ApplicationUser", "AccountManager")
@@ -1565,6 +1600,8 @@ namespace AdRackHub.Data.Migrations
                     b.Navigation("CustomerRoutes");
 
                     b.Navigation("Notes");
+
+                    b.Navigation("Tags");
 
                     b.Navigation("Tasks");
 

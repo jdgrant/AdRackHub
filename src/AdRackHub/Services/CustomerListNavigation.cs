@@ -42,6 +42,7 @@ public static class CustomerListNavigation
         {
             query = query.Where(c =>
                 c.CustomerName.Contains(search) ||
+                c.Tags.Any(tag => tag.Name.Contains(search)) ||
                 c.Contacts.Any(ct =>
                     ct.Name.Contains(search)
                     || (ct.FirstName != null && ct.FirstName.Contains(search))

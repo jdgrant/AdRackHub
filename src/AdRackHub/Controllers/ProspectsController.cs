@@ -42,7 +42,8 @@ public class ProspectsController : Controller
                     || (ct.Phone != null && ct.Phone.Contains(search))
                     || (ct.City != null && ct.City.Contains(search))
                     || (ct.Address != null && ct.Address.Contains(search))
-                    || (ct.WebUrl != null && ct.WebUrl.Contains(search))));
+                    || (ct.WebUrl != null && ct.WebUrl.Contains(search)))
+                || c.Tags.Any(tag => tag.Name.Contains(search)));
         }
 
         if (status.HasValue)
@@ -51,6 +52,9 @@ public class ProspectsController : Controller
         var prospectCount = await query.CountAsync();
         var highValueCount = await query.CountAsync(c => c.IsHighValueProspect);
         var needsMoreInfoCount = await query.CountAsync(c => c.NeedsMoreInfo);
+        var previousCustomerCount = await _context.Customers.CountAsync(c =>
+            (c.Type == CustomerType.Prospect || c.Type == CustomerType.ExpandedProspect)
+            && c.Tags.Any(tag => tag.Name == CustomerTag.PreviousCustomer));
 
         if (highValue)
             query = query.Where(c => c.IsHighValueProspect);
@@ -66,6 +70,7 @@ public class ProspectsController : Controller
             .AsNoTracking()
             .AsSplitQuery()
             .Include(c => c.BrochureScans.OrderByDescending(s => s.UploadedAt).Take(3))
+            .Include(c => c.Tags)
             .OrderBy(c => c.CustomerName)
             .ToListAsync();
         CustomerListNavigation.Store(HttpContext.Session, new CustomerListNavState
@@ -85,7 +90,8 @@ public class ProspectsController : Controller
             {
                 ClientCount = prospectCount,
                 HighValueCount = highValueCount,
-                NeedsMoreInfoCount = needsMoreInfoCount
+                NeedsMoreInfoCount = needsMoreInfoCount,
+                PreviousCustomerCount = previousCustomerCount
             },
             ListType = CustomerType.Prospect
         };

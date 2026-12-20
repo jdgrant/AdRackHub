@@ -152,6 +152,7 @@ public class CustomerIndexSummary
     public int ClientsWithContracts { get; set; }
     public int HighValueCount { get; set; }
     public int NeedsMoreInfoCount { get; set; }
+    public int PreviousCustomerCount { get; set; }
 
     public decimal AverageRevenuePerClient =>
         ClientsWithContracts > 0 ? TotalRevenue / ClientsWithContracts : 0;

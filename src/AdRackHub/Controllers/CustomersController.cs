@@ -69,6 +69,7 @@ public class CustomersController : Controller
             .AsNoTracking()
             .AsSplitQuery()
             .Include(c => c.Contacts)
+            .Include(c => c.Tags)
             .Include(c => c.BrochureScans.OrderByDescending(s => s.UploadedAt).Take(3))
             .Include(c => c.CustomerRoutes)
                 .ThenInclude(cr => cr.Route)
@@ -96,7 +97,8 @@ public class CustomersController : Controller
                     || (ct.Phone != null && ct.Phone.Contains(search))
                     || (ct.City != null && ct.City.Contains(search))
                     || (ct.Address != null && ct.Address.Contains(search))
-                    || (ct.WebUrl != null && ct.WebUrl.Contains(search))));
+                    || (ct.WebUrl != null && ct.WebUrl.Contains(search)))
+                || c.Tags.Any(tag => tag.Name.Contains(search)));
         }
 
         if (status.HasValue)
@@ -255,6 +257,7 @@ public class CustomersController : Controller
             .Include(c => c.WarehouseLocations.OrderBy(l => l.SortOrder).ThenBy(l => l.Id))
             .Include(c => c.Notes.OrderByDescending(n => n.CreatedAt))
                 .ThenInclude(n => n.SubNotes.OrderBy(s => s.CreatedAt))
+            .Include(c => c.Tags)
             .Include(c => c.AccountManager)
             .Include(c => c.ExpandedProspectRoute)
             .FirstOrDefaultAsync(c => c.Id == id);

@@ -6,6 +6,7 @@
     var highValueFilter = ViewBag.HighValue as bool? == true;
     var needsMoreInfoFilter = ViewBag.NeedsMoreInfo as bool? == true;
     var atRiskFilter = ViewBag.AtRisk as bool? == true;
+    var previousCustomerFilter = string.Equals(ViewBag.Search as string, CustomerTag.PreviousCustomer, StringComparison.OrdinalIgnoreCase);
     string ProspectFilterUrl(bool highValue = false, bool needsMoreInfo = false)
     {
         var qs = new List<string>();
@@ -19,6 +20,13 @@
             qs.Add("needsMoreInfo=true");
         var path = Url.Content("~/Prospects");
         return qs.Count == 0 ? path : path + "?" + string.Join("&", qs);
+    }
+    string PreviousCustomerUrl()
+    {
+        var qs = new List<string> { "search=" + Uri.EscapeDataString(CustomerTag.PreviousCustomer) };
+        if (ViewBag.Status is CustomerStatus status)
+            qs.Add("status=" + Uri.EscapeDataString(status.ToString()));
+        return Url.Content("~/Prospects") + "?" + string.Join("&", qs);
     }
     var emptyMessage = isProspect
         ? (highValueFilter
@@ -62,7 +70,7 @@
     <div class="row g-3 mb-4">
         <div class="col-md-3">
             <a href="@ProspectFilterUrl()" class="stat-card-link">
-                <div class="card stat-card h-100 @(highValueFilter || needsMoreInfoFilter ? "" : "stat-card-current")">
+                <div class="card stat-card h-100 @(highValueFilter || needsMoreInfoFilter || previousCustomerFilter ? "" : "stat-card-current")">
                     <div class="card-body">
                         <div class="text-muted small">Prospects</div>
                         <div class="display-6">@Model.Summary.ClientCount</div>
@@ -86,6 +94,16 @@
                     <div class="card-body">
                         <div class="text-muted small">Needs More Info</div>
                         <div class="display-6">@Model.Summary.NeedsMoreInfoCount</div>
+                    </div>
+                </div>
+            </a>
+        </div>
+        <div class="col-md-3">
+            <a href="@PreviousCustomerUrl()" class="stat-card-link">
+                <div class="card stat-card h-100 @(previousCustomerFilter ? "stat-card-current" : "")">
+                    <div class="card-body">
+                        <div class="text-muted small">Previous Customers</div>
+                        <div class="display-6">@Model.Summary.PreviousCustomerCount</div>
                     </div>
                 </div>
             </a>
@@ -235,8 +253,12 @@ else if (!isProspect && atRiskFilter)
                         {
                             <div class="small text-muted text-truncate mt-1" title="@item.Phone">@item.Phone</div>
                         }
-                        <div class="d-flex justify-content-between align-items-center mt-1">
+                        <div class="d-flex flex-wrap justify-content-between align-items-center gap-1 mt-1">
                             <span class="badge @item.Status.BadgeClass()">@item.Status</span>
+                            @if (item.Tags.Any(tag => tag.Name == CustomerTag.PreviousCustomer))
+                            {
+                                <span class="badge crm-badge-previous">Previous</span>
+                            }
                             @if (!isProspect)
                             {
                                 <span class="text-muted small">@activeRoutes route@(activeRoutes == 1 ? "" : "s")</span>

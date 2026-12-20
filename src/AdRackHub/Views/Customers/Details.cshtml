@@ -114,6 +114,10 @@
                 <div class="d-flex flex-wrap gap-2 align-items-center">
                     <span class="badge @CustomerTypeLabels.BadgeClass(Model.Type)">@CustomerTypeLabels.Singular(Model.Type)</span>
                     <span class="badge @Model.Status.BadgeClass()">@Model.Status</span>
+                    @foreach (var tag in Model.Tags.OrderBy(tag => tag.Name))
+                    {
+                        <span class="badge crm-badge-previous">@tag.Name</span>
+                    }
                     @if (!string.IsNullOrWhiteSpace(Model.BrochureCode))
                     {
                         <span class="badge bg-dark">@Model.BrochureCode</span>
