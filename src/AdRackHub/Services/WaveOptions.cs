@@ -30,9 +30,8 @@ public class WaveOptions
 
 
         Please note the new payment address of:Ad-Rack Services LLC
-        7608 W HWY 146
-        STE 104
-        Pewee Valley, KY 40056
+        7311 Hwy 329 #905
+        Crestwood, KY 40014
 
         If you have any questions, feel free to reach out.
 
@@ -48,9 +47,12 @@ public class WaveOptions
     public string InvoiceMemo { get; set; } = string.Empty;
 
     public const string DefaultCompanyName = "Ad-Rack Services LLC";
-    public const string DefaultCompanyAddress1 = "7608 W HWY 146";
-    public const string DefaultCompanyAddress2 = "STE 104";
-    public const string DefaultCompanyCityStateZip = "Pewee Valley, KY 40056";
+    public const string DefaultCompanyAddress1 = "7311 Hwy 329";
+    public const string DefaultCompanyAddress2 = "#905";
+    public const string DefaultCompanyCityStateZip = "Crestwood, KY 40014";
+    public const string DefaultShipToName = "Ad-Rack Services LLC";
+    public const string DefaultShipToAddress = "7311 Hwy 329 #905";
+    public const string DefaultShipToCityStateZip = "Crestwood, KY 40014";
     public const string DefaultCompanyCountry = "United States";
     public const string DefaultCompanyPhone = "(502) 253-5454";
     public const string DefaultCompanyWebsite = "www.ad-rack.com";

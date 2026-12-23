@@ -17,9 +17,8 @@ public static class InvoiceReminderDefaults
 
         Please note the payment address:
         Ad-Rack Services LLC
-        7608 W HWY 146
-        STE 104
-        Pewee Valley, KY 40056
+        7311 Hwy 329 #905
+        Crestwood, KY 40014
 
         If you have already sent payment, thank you. You can disregard this note.
 

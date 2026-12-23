@@ -299,10 +299,9 @@ public class ContractAgreementPdfGenerator
                 {
                     ship.Spacing(1);
                     ship.Item().Text("Ship to").FontSize(9).Bold();
-                    ship.Item().PaddingTop(4).Text("AD-RACK / UNIT A-44").FontSize(8).Bold();
-                    ship.Item().Text("c/o Public Storage").FontSize(8);
-                    ship.Item().Text("3520 Chamberlain Ln").FontSize(8);
-                    ship.Item().Text("Louisville, KY 40241").FontSize(8);
+                    ship.Item().PaddingTop(4).Text(WaveOptions.DefaultShipToName).FontSize(8).Bold();
+                    ship.Item().Text(WaveOptions.DefaultShipToAddress).FontSize(8);
+                    ship.Item().Text(WaveOptions.DefaultShipToCityStateZip).FontSize(8);
                 });
                 row.RelativeItem().BorderLeft(1).BorderColor(Rule).PaddingHorizontal(10).Column(freight =>
                 {
@@ -511,7 +510,8 @@ public class ContractAgreementPdfGenerator
 
     private static void DrawEmbeddedContract(IContainer container, string text)
     {
-        var lines = text.Replace("\r\n", "\n", StringComparison.Ordinal).Replace('\r', '\n').Split('\n');
+        var lines = ContractTermsSource.WithCurrentShippingAddress(text)
+            .Replace("\r\n", "\n", StringComparison.Ordinal).Replace('\r', '\n').Split('\n');
         container.Column(col =>
         {
             col.Spacing(2);

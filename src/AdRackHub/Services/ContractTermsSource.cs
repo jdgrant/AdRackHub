@@ -20,20 +20,20 @@ public class ContractTermsSource
     public async Task<string> GetAsync(CancellationToken cancellationToken = default)
     {
         if (Fresh(Cached, CachedAtUtc))
-            return Cached!;
+            return WithCurrentShippingAddress(Cached!);
 
         await Gate.WaitAsync(cancellationToken);
         try
         {
             if (Fresh(Cached, CachedAtUtc))
-                return Cached!;
+                return WithCurrentShippingAddress(Cached!);
 
             var text = await FetchAsync(cancellationToken);
             if (!string.IsNullOrWhiteSpace(text))
             {
-                Cached = text;
+                Cached = WithCurrentShippingAddress(text);
                 CachedAtUtc = DateTime.UtcNow;
-                return text;
+                return Cached;
             }
         }
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
@@ -44,7 +44,27 @@ public class ContractTermsSource
             Gate.Release();
         }
 
-        return Cached ?? Fallback;
+        return WithCurrentShippingAddress(Cached ?? Fallback);
+    }
+
+    public static string WithCurrentShippingAddress(string text)
+    {
+        if (string.IsNullOrWhiteSpace(text))
+            return text;
+
+        var updated = Regex.Replace(
+            text,
+            @"AD-RACK(?:\s+SERVICES\s+LLC)?\s*(?:\r?\n)+\s*(?:C/O\s+PUBLIC\s+STORAGE,?\s+UNIT\s+A-44|AD-RACK\s*/\s*UNIT\s+A-44)\s*(?:\r?\n)+\s*3520\s+CHAMBERLAIN\s+L(?:ANE|N)\.?\s*(?:\r?\n)+\s*LOUISVILLE,\s*KY\s+40241",
+            "AD-RACK SERVICES LLC\n7311 HWY 329 #905\nCRESTWOOD, KY 40014",
+            RegexOptions.IgnoreCase);
+
+        updated = Regex.Replace(
+            updated,
+            @"C/O\s+PUBLIC\s+STORAGE,?\s+UNIT\s+A-44\s*(?:\r?\n)+\s*3520\s+CHAMBERLAIN\s+L(?:ANE|N)\.?\s*(?:\r?\n)+\s*LOUISVILLE,\s*KY\s+40241",
+            "AD-RACK SERVICES LLC\n7311 HWY 329 #905\nCRESTWOOD, KY 40014",
+            RegexOptions.IgnoreCase);
+
+        return updated;
     }
 
     private async Task<string?> FetchAsync(CancellationToken cancellationToken)
@@ -127,10 +147,9 @@ public class ContractTermsSource
 
         SHIP BROCHURES PREPAID, INCLUDING PREPAYMENT FOR INSIDE GROUND-LEVEL DELIVERY AND LIFT-GATE SERVICE IF NEEDED, TO:
 
-        AD-RACK
-        C/O PUBLIC STORAGE, UNIT A-44
-        3520 CHAMBERLAIN LANE
-        LOUISVILLE, KY 40241
+        AD-RACK SERVICES LLC
+        7311 HWY 329 #905
+        CRESTWOOD, KY 40014
 
         MARK FREIGHT BILL: “INSIDE GROUND-LEVEL DELIVERY REQUIRED”
 

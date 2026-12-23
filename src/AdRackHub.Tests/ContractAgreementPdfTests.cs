@@ -136,4 +136,24 @@ public class ContractAgreementPdfTests
         Assert.Equal(424m, model.MonthlyTotal);
         Assert.Equal(1272m, model.AmountDue);
     }
+
+    [Fact]
+    public void EmbeddedTermsUseTheCrestwoodShippingAddress()
+    {
+        var rewritten = ContractTermsSource.WithCurrentShippingAddress(
+            """
+            SHIP BROCHURES PREPAID, INCLUDING PREPAYMENT FOR INSIDE GROUND-LEVEL DELIVERY AND LIFT-GATE SERVICE IF NEEDED, TO:
+
+            AD-RACK
+            C/O PUBLIC STORAGE, UNIT A-44
+            3520 CHAMBERLAIN LANE
+            LOUISVILLE, KY 40241
+            """);
+
+        Assert.Contains("AD-RACK SERVICES LLC", rewritten);
+        Assert.Contains("7311 HWY 329 #905", rewritten);
+        Assert.Contains("CRESTWOOD, KY 40014", rewritten);
+        Assert.DoesNotContain("CHAMBERLAIN", rewritten);
+        Assert.DoesNotContain("PUBLIC STORAGE", rewritten);
+    }
 }

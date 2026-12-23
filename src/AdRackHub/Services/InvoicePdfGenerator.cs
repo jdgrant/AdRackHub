@@ -272,8 +272,8 @@ public class InvoicePdfGenerator
                         .FontSize(8);
                     mail.Item().PaddingTop(4).Text(CompanyText(_options.InvoiceCompanyName, WaveOptions.DefaultCompanyName))
                         .FontSize(8).Bold();
-                    mail.Item().Text("7608 W HWY 146, STE 104").FontSize(8);
-                    mail.Item().Text("Pewee Valley, KY 40056").FontSize(8);
+                    foreach (var line in CompanyAddressLines())
+                        mail.Item().Text(line).FontSize(8);
                 });
 
                 row.RelativeItem().BorderLeft(1).BorderColor(Line).PaddingHorizontal(10).Column(ach =>

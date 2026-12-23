@@ -69,7 +69,7 @@ Leave the value empty in tracked JSON. Set it in a gitignored file or the enviro
 | `MCP_AUTH_TOKEN` | — | Bearer token for the **queue** HTTP MCP. Not the Hub agent key. |
 | `AGENT_QUEUE_DB` | — | SQLite path for the queue. Default `mcp/agent-queue/data/queue.sqlite`. |
 
-Wave invoice copy (from address, subject, memo, company block) is in the `Wave` section and in `WaveOptions` defaults. Payment address on invoices is the Pewee Valley office.
+Wave invoice copy (from address, subject, memo, company block) is in the `Wave` section and in `WaveOptions` defaults. Payment address on invoices is the Crestwood office.
 
 ## Two different MCP servers
 
